@@ -248,17 +248,27 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
 }
 
 async function start(){
+  const desktop=process.argv.includes('--desktop');
   const open=()=>{if(process.argv.includes('--open')&&process.platform==='win32')
     spawn('rundll32.exe',['url.dll,FileProtocolHandler',address],{windowsHide:true,stdio:'ignore'}).unref()};
   const api=process.argv.includes('--isolated')?11439:11434;
   const server=dashboard(api);
   server.on('error',async e=>{
-    if(e.code==='EADDRINUSE'){
+    if(!desktop&&e.code==='EADDRINUSE'){
       try{const info=await (await fetch(address+'/health',{redirect:'error'})).json();if(info.app==='LamaDesk'&&info.version===5)return open();if(info.app==='LamaDesk')console.error('Chiudi la precedente versione di LamaDesk con Ctrl+C e riapri Avvia.cmd.')}catch{}
     }
-    console.error('Porta 3210 non disponibile.',e.message);process.exitCode=1;
+    console.error('Porta 3210 non disponibile.',e.message);if(desktop)process.exit(1);process.exitCode=1;
   });
+  if(desktop){
+    process.stdin.once('end',()=>{
+      server.close(()=>process.exit(0));
+      server.closeAllConnections();
+      setTimeout(()=>process.exit(0),2000).unref();
+    });
+    process.stdin.resume();
+  }
   server.listen(port,host,async()=>{
+    if(desktop)console.log('LAMADESK_READY');
     console.log('LamaDesk  |  '+address+'\nLascia aperta questa finestra. Premi Ctrl+C per uscire.');
     const ready=async()=>{try{return (await fetch('http://'+host+':'+api+'/api/version',{signal:AbortSignal.timeout(1400),redirect:'error'})).ok}catch{return false}};
     if(!await ready()){
@@ -269,6 +279,7 @@ async function start(){
       process.on('exit',()=>{if(child.pid&&child.exitCode===null)child.kill()});
       for(let i=0;i<16 && child.exitCode===null;i++){await sleep(250);if(await ready())break;}
     }
+    if(desktop)console.log('LAMADESK_ONLINE');
     open();
   });
   process.once('SIGINT',()=>process.exit(0));

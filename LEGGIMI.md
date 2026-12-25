@@ -32,9 +32,13 @@ Per verificare le funzioni del workspace esegui `node test-work.mjs` nella carte
 ## Primo avvio e aggiornamenti
 
 1. Se la vecchia versione è aperta, attendi il salvataggio, chiudi le schede e arresta il suo terminale con Ctrl+C. Se usi lo ZIP estrai l'intero pacchetto. Per gli aggiornamenti futuri conserva la cartella nascosta `.lamadesk` insieme al server.
-2. Fai doppio clic su **Avvia.cmd**. Lascia aperto il terminale. Apri [LamaDesk](http://127.0.0.1:3210/) nello stesso profilo del browser che usavi prima. Se vedi ancora la versione precedente premi Ctrl+F5.
-3. Controlla **Conversazioni** e apri una vecchia foto. Al primo avvio LamaDesk copia in SQLite le conversazioni e gli allegati disponibili in IndexedDB e le vecchie bozze recuperabili. I dati originali restano nel browser. Per importare da un altro profilo apri lì lo stesso indirizzo e scegli **Archivio e backup → Recupera dal browser**. Le chat con lo stesso identificativo vengono saltate.
-4. In **Impostazioni** scegli il modello predefinito. Su questo computer puoi partire da Qwen 3.5 4B. Per completare un frammento di codice puoi usare Qwen 2.5 Coder 1.5B Base. Entrambi erano presenti durante il test. Per installare la web app usa il menu del browser, se disponibile. Anche nella finestra installata serve il server locale.
+2. Fai doppio clic su **LamaDesk.exe** nella cartella del progetto. Puoi creare un collegamento o aggiungerlo alla barra delle applicazioni. Lascia l'eseguibile accanto a `server.mjs`. La finestra Windows usa WebView2 e avvia il server locale in background. Alla chiusura attende i salvataggi e termina il proprio server. Se Ollama era già avviato rimane disponibile.
+3. Le conversazioni e gli allegati in SQLite sono condivisi con la versione web. Il profilo WebView2 è separato. Per recuperare vecchi dati ancora solo nel browser, chiudi l'app, avvia `Avvia.cmd` e scegli **Archivio e backup → Recupera dal browser** nel profilo originale. Termina il server con Ctrl+C prima di riaprire l'app desktop.
+4. In Workspace Dev premi **Sfoglia…**, seleziona la cartella contenente `.git` e premi **Apri progetto**. Puoi annullare la selezione e incollare il percorso manualmente.
+
+### Compilazione Windows x64
+
+Esegui `desktop\build.ps1` da PowerShell con LamaDesk chiuso. L'eseguibile usa .NET Framework, il runtime WebView2 e i componenti Microsoft.Web.WebView2.Core.dll, Microsoft.Web.WebView2.WinForms.dll e WebView2Loader.dll x64. Su questo PC sono disponibili con Microsoft Office 16, nella cartella di Power Query. In alternativa metti i tre componenti della stessa versione del relativo SDK in `desktop/sdk` prima di compilare e mantienili lì durante l'uso. Node.js, Ollama e i file del progetto restano necessari. L'avvio web con `Avvia.cmd` rimane disponibile per lo sviluppo.
 
 ## Privacy e rete a consumo
 

@@ -299,6 +299,18 @@ $('#recents').ondragend=()=>$('#dropzones').hidden=true;
 $('#dropzones').ondragover=e=>e.preventDefault();
 $('#dropzones').ondrop=e=>{e.preventDefault();const c=chat(e.dataTransfer.getData('text/plain'));if(c&&e.target.dataset.drop!==undefined){c.folder=e.target.dataset.drop;persist(c);history()}$('#dropzones').hidden=true};
 const workspace=developer({api,desk,models:()=>models,settings:()=>cfg,generate:simple,enqueue,toast,copy,download});
+// WebView2 waits for pending writes before disposing the desktop window.
+if(window.chrome?.webview){
+  window.chrome.webview.addEventListener('message',async event=>{
+    if(event.data==='online'){if(booted&&!online)refresh();return}
+    if(event.data!=='close')return;
+    try{
+      flush();
+      await Promise.all([writes,workspace.saved()]);
+      window.chrome.webview.postMessage(failure?'failed':workspace.hasDraft()||jobs.length?'busy':'saved');
+    }catch{window.chrome.webview.postMessage('failed')}
+  });
+}
 function go(target){
   close();flush();closeSide();page=target;current=null;hidePanel();$('#chat').innerHTML='';
   $('#split').hidden=page!=='chat';$('#library').hidden=page==='chat'||page==='work';$('#developer').hidden=page!=='work';if(page==='work')workspace.show();filter='all';$('#query').value='';

@@ -56,14 +56,66 @@ function ignored(root,list){
   return new Set(git(root,['check-ignore','--no-index','-z','--stdin'],list.join('\0')+'\0',[0,1]).toString().split('\0').filter(Boolean))
 }
 const split=b=>b.toString().split('\0').filter(Boolean);
-function pickFolder(signal){
+async function pickFolder(signal){
   if(!win)fail('Incolla il percorso della cartella.');
-  const chooser="Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $f=New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description='Seleziona la radice della repository Git'; $f.ShowNewFolderButton=$false; if($f.ShowDialog() -eq 'OK'){[Console]::Write($f.SelectedPath)}; $f.Dispose()";
-  return new Promise((ok,no)=>{
-    const proc=spawn(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-STA','-Command',chooser],{windowsHide:true,stdio:['ignore','pipe','ignore'],signal});
-    let result='';proc.stdout.setEncoding('utf8');proc.stdout.on('data',s=>result+=s);
-    proc.on('error',no);proc.on('close',code=>code===0?ok({root:result.replace(/^\uFEFF/,'')}):no(Object.assign(Error('Incolla il percorso manualmente.'),{status:422})))
-  })
+  // A mapped, topmost owner keeps the Windows folder dialog above the browser.
+  const title='LamaDesk - Seleziona la cartella Git';
+  const tkinter=`
+import sys, tkinter as tk
+from tkinter import filedialog
+owner = tk.Tk()
+owner.title('${title}')
+owner.geometry('1x1+%d+%d' % (owner.winfo_screenwidth()//2, owner.winfo_screenheight()//2))
+owner.attributes('-alpha', 0, '-topmost', True)
+owner.update()
+try:
+    folder = filedialog.askdirectory(parent=owner, title=owner.title(), mustexist=True)
+    if folder:
+        sys.stdout.write(folder)
+finally:
+    owner.destroy()
+`;
+  const forms=`
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$owner=New-Object Windows.Forms.Form
+$owner.Text='${title}'
+$owner.ShowInTaskbar=$true
+$owner.Opacity=0
+$owner.TopMost=$true
+$owner.StartPosition='CenterScreen'
+$f=New-Object Windows.Forms.FolderBrowserDialog
+try {
+  $owner.Show()
+  $owner.Activate()
+  $f.Description=$owner.Text
+  $f.ShowNewFolderButton=$false
+  if ($f.ShowDialog($owner) -eq 'OK') { [Console]::Write($f.SelectedPath) }
+} finally { $f.Dispose(); $owner.Dispose() }
+`;
+  const timeout=AbortSignal.timeout(120000);
+  const stop=AbortSignal.any([signal,timeout]);
+  const attempt=(exe,args)=>new Promise((resolve,reject)=>{
+    const child=spawn(exe,args,{windowsHide:true,stdio:['ignore','pipe','ignore'],signal:stop});
+    let result='';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data',chunk=>result+=chunk);
+    child.once('error',reject);
+    child.once('close',code=>code===0?resolve(result):reject(Error('Selettore non disponibile')));
+  });
+  const shell=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  try{
+    const selected=await attempt('python',['-I','-X','utf8','-c',tkinter]).catch(err=>{
+      if(stop.aborted)throw err;
+      return attempt(shell,['-NoProfile','-NonInteractive','-STA','-Command',forms]);
+    });
+    const folder=selected.replace(/^\uFEFF/,'').trim();
+    return {root:folder?path.normalize(folder):''};
+  }catch{
+    if(timeout.aborted)fail('Tempo di selezione scaduto. Riprova o incolla il percorso.',408);
+    fail('Impossibile aprire la finestra di Windows. Incolla il percorso della cartella Git.',422);
+  }
 }
 function inventory(r){
   const root=r.root;

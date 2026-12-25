@@ -43,12 +43,13 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
       const b=e.target.closest('button[data-w]');if(!b)return;
       e.stopPropagation();run(b.dataset.w,b.dataset.value).catch(report)
     };
+    if(!r&&running&&id('start'))return;
     if(!r)return landing();
     paint()
   }
   function landing(){
     root().innerHTML='<div class="dw-welcome"><div class="dw-symbol">&lt;/&gt;</div><small>SVILUPPO LOCALE</small><h1>Apri una repository</h1>'+info('Lavora sui tuoi sorgenti con un modello locale. Ogni modifica passa da un confronto prima della scrittura.')+
-    '<form id="dw-start"><label for="dw-root">Cartella Git sul PC</label><div class="dw-row"><input required id="dw-root" placeholder="C:\\Progetti\\mia-app" autocomplete="off">'+button('pick','Sfoglia…')+'<button class="primary">Apri progetto</button></div></form>'+
+    '<form id="dw-start"><label for="dw-root">Cartella Git sul PC</label><div class="dw-row"><input required id="dw-root" placeholder="C:\\Progetti\\mia-app" autocomplete="off"><button type="button" class="dw-btn" id="dw-pick" data-w="pick">Sfoglia…</button><button id="dw-submit" class="primary">Apri progetto</button></div></form>'+
     '<div class="dw-features"><div><strong>01 · Esplora</strong>'+info('File, dipendenze e modifiche Git.')+'</div><div><strong>02 · Progetta</strong>'+info('Chat, piano e modifiche su più file.')+'</div><div><strong>03 · Verifica</strong>'+info('Diff, test e ripristino delle versioni.')+'</div></div>'+
     info('Usa solo repo affidabili. Le conversazioni e la cronologia delle scritture vengono salvate in SQLite e nei backup. Le esclusioni automatiche possono non riconoscere ogni segreto.')+'<p id="dw-status" role="status"></p></div>';
     id('start').onsubmit=async e=>{
@@ -273,8 +274,25 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     if(running)return;
     const selection=id('editor')?.value.slice(id('editor').selectionStart,id('editor').selectionEnd);
     if(a==='pick'){
-      running=new AbortController();status('Seleziona la cartella nella finestra di Windows…');
-      try{const data=await work('pick',{},running.signal);if(data.root)id('root').value=data.root;status('')}finally{running=null}
+      const picker=id('pick'),field=id('root'),submit=id('submit');
+      const controller=running=new AbortController();
+      picker.dataset.w='stop';picker.textContent='Annulla';
+      submit.disabled=true;field.readOnly=true;
+      status('Seleziona la cartella Git nella finestra di Windows. Se non appare, premi Annulla e incolla il percorso.');
+      try{
+        const data=await work('pick',{},controller.signal);
+        if(data.root){
+          field.value=data.root;
+          status('Cartella selezionata. Premi Apri progetto.');
+          submit.disabled=false;submit.focus();
+        }else status('Selezione annullata.');
+      }catch(e){
+        if(!controller.signal.aborted)throw e;
+        status('Selezione annullata.');
+      }finally{
+        running=null;picker.dataset.w='pick';picker.textContent='Sfoglia…';
+        submit.disabled=false;field.readOnly=false;
+      }
       return
     }
     if(a==='exit'){
@@ -377,7 +395,7 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     }
   }
   window.addEventListener('beforeunload',e=>{if(saving()||running){e.preventDefault();e.returnValue=true}});
-  return {show,hasDraft:()=>!!saving()||!!running}
+  return {show,saved:()=>writes,hasDraft:()=>!!saving()||!!running}
 }
 function briefDiff(a,b){
   const before=a.replaceAll('\r\n','\n').split('\n'),after=b.replaceAll('\r\n','\n').split('\n');
