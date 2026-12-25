@@ -86,11 +86,29 @@ I dati sono in `.lamadesk/lamadesk.sqlite` accanto a server.mjs. Verifica che la
 | glm-ocr:q8_0 | Allega l'immagine di una pagina e scegli testo, tabella o formula. |
 | qwen3-embedding:0.6b | Allega un testo e scrivi la domanda. Vengono restituiti i tre passaggi più simili, senza creare un indice permanente. |
 
+## Prestazioni locali
+
+Apri **Strumenti** per vedere la RAM disponibile, il processore e le schede grafiche rilevate su Windows. Il tipo di scheda è stimato dal nome del dispositivo. CPU, GPU e CPU + GPU indicano dove Ollama ha caricato i modelli, in base alla quota di memoria video. I dati si aggiornano a intervalli di alcuni secondi mentre il pannello resta aperto.
+
+Il profilo salvato vale dalla richiesta di generazione successiva. Il contesto scelto in chat resta invariato.
+
+| Profilo | Thread logici richiesti | Inattività | Margine RAM |
+|---|---|---|---|
+| Risparmio | Circa un terzo | 45 secondi | 25% |
+| Bilanciato (predefinito) | Metà | 5 minuti | 16% |
+| Massime prestazioni | Tutti | 15 minuti | 10% |
+
+Il margine minimo è 2 GiB. La gestione usa una stima del carico, senza prenotare fisicamente la RAM. Prima di caricare un modello, LamaDesk può liberare i modelli inattivi caricati dalla sessione, partendo dal meno recente. In Risparmio lo fa anche al semplice cambio di modello. Con memoria insufficiente richiede il rilascio a fine risposta. Il pulsante **Libera** agisce sul modello selezionato.
+
+**Benchmark automatico → Avvia test** prova i modelli di testo locali in sequenza con contesto 2048 e fino a 32 token. Salta i modelli che superano il margine stimato. Il tempo al primo token include il caricamento. I token al secondo misurano la generazione. Il suggerimento distingue la chat dal completamento e non valuta la correttezza delle risposte. È possibile interrompere la prova oppure attivare la ripetizione automatica all'apertura di Strumenti dopo un cambio di profilo o modelli. Il risultato più recente viene salvato nelle preferenze locali.
+
+Per completare il codice inserisci `<CURSOR>` nel punto desiderato. Quando segue altro codice, LamaDesk raccoglie la risposta prima di mostrarla per rimuovere eventuali ripetizioni del testo già presente. Per un'espressione dopo `return` seguita da una nuova riga si ferma alla prima riga.
+
 ## Componenti e controlli
 
 Il client usa moduli JavaScript, HTML e CSS locali. Il server richiede Node.js con node:sqlite, verificato su Node 24. Per anteprime strutturate e ZIP serve Python 3 nel PATH. I PDF usano PyMuPDF oppure pypdf. I fogli Excel usano openpyxl. Sono già presenti su questo computer. Nessuna installazione automatica.
 
-Canvas usa l'editor integrato. Se in futuro installerai monaco-editor 0.52.2 nella cartella node_modules del progetto, il client potrà caricare il relativo editor AMD. Evidenziazione avanzata, formule e diagrammi vengono cercati nella cartella locale rich dell'estensione Markdown nettrash.md-vscode oppure in vendor. Non sono inclusi nello ZIP. In loro assenza resta il testo sorgente. Per i PDF si usa il visualizzatore del browser con il testo estratto a seguire.
+Canvas cerca Monaco in `node_modules/monaco-editor/min/vs` e poi nell'installazione locale di Microsoft Office 16 (ACCMonaco). Se il caricamento fallisce resta disponibile l'editor di base. Evidenziazione avanzata, formule e diagrammi vengono cercati nella cartella locale rich dell'estensione Markdown nettrash.md-vscode oppure in vendor. Non sono inclusi nello ZIP. In loro assenza resta il testo sorgente. Per i PDF si usa il visualizzatore del browser con il testo estratto a seguire.
 
-Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-client.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Per una prova reale con il modello già installato usa `node test.mjs --real`. Il test apre un server Ollama temporaneo sulla porta 11442 e richiede qwen3.5:4b.
+Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Per una prova reale con il modello già installato usa `node test.mjs --real`. Il test apre un server Ollama temporaneo sulla porta 11442 e richiede qwen3.5:4b.
 

@@ -137,3 +137,15 @@ body.focus main{margin:0}body.focus #chat,body.focus #panel{height:100dvh}
 @media(prefers-reduced-motion:no-preference){dialog[open],.welcome,#panel:not([hidden]){animation:appear .14s ease-out}@keyframes appear{from{opacity:0;transform:translateY(4px)}}}
 :root[data-theme=dark]{--surface:#212320;--paper:#191b19;--ink:#f2eee7;--faint:#bcbab2;--line:#3d403b;--low:#30332e;color-scheme:dark;background:var(--surface)}
 @media(prefers-color-scheme:dark){:root[data-theme=auto]{--surface:#212320;--paper:#191b19;--ink:#f2eee7;--faint:#bcbab2;--line:#3d403b;--low:#30332e;color-scheme:dark;background:var(--surface)}}
+
+#perf{background:var(--low);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+#perf small,#loaded small{display:block;color:var(--faint);margin:4px 0}
+#perf progress{width:100%;height:12px;accent-color:var(--rust)}
+.profileBar{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 6px}
+.profileBar button{flex:auto;border:1px solid var(--line)}
+.profileBar [aria-pressed=true]{color:var(--ink);border-color:var(--rust);background:var(--accent-bg);font-weight:650}
+#benchResults{border-top:1px solid var(--line);margin:14px 0;padding-top:12px}
+#benchResults .best{padding:10px;background:var(--accent-bg);border-radius:10px}
+#benchResults .record b{white-space:nowrap}
+#benchResults .row{flex-wrap:wrap}
+#perf,#loaded{overflow-wrap:anywhere}

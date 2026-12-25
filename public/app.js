@@ -54,6 +54,7 @@ let cfg,token='',protectedDB=false,features={},favorites=new Set(),current=null,
 const uid=()=>crypto.randomUUID();
 const headers=()=>({'X-Session':token,'X-LamaDesk':'1','Content-Type':'application/json'});
 async function api(url,data,signal){
+  if(url==='/ask')data={profile:cfg.profile,...data};
   const res=await fetch(url,{method:'POST',headers:headers(),body:JSON.stringify(data),signal});
   if(!res.ok){
     const err=await res.json().catch(()=>({}));
@@ -113,7 +114,7 @@ function decorate(rows){
       m={id:entry.name,name:entry.name,brand:'other',task:'Modello locale',desc:'Modello rilevato sul tuo computer.',mode:entry.caps?.includes('embedding')?'embed':'chat',caps:[]};
       out.push(m);
     }
-    Object.assign(m,{installed:true,size:entry.size/1e9,ram:entry.ram,vram:entry.vram,caps:entry.caps||m.caps});
+    Object.assign(m,{installed:true,digest:entry.digest,size:entry.size/1e9,ram:entry.ram,vram:entry.vram,caps:entry.caps||m.caps});
   }
   models=out;
 }
@@ -127,7 +128,7 @@ async function refresh(manual=false){
   }catch{online=false;decorate([]);if(manual)toast('Ollama non raggiungibile')}
   finally{refreshing=false;$('#refresh').classList.remove('spin')}
   $('#status').className=online?'online':'';
-  $('#status').textContent=online?'Ollama connesso':'Ollama offline';
+  $('#status').textContent=online?('Ollama · '+([...new Set(models.filter(m=>m.ram).map(engine))].join(' / ')||'connesso')):'Ollama offline';
   $('#status').title=online?'Ollama '+version:'Come avviare Ollama';
   renderLibrary();
   if(current)hint();translateUI();
@@ -170,7 +171,7 @@ const prompts={
 };
 const role={code:'Aiuta a scrivere, correggere e spiegare codice. Formatta il codice in blocchi con linguaggio.',write:'Aiuta a migliorare chiarezza, tono e correttezza dei testi.',agent:'Progetta automazioni. Non puoi eseguire operazioni o invocare strumenti.',reason:'Affronta con cura il problema e verifica il risultato.'};
 
-const defaults={id:'main',theme:'auto',accent:'#c34c29',font:15,lang:'it',ctx:4096,temp:.6,system:'',metered:true,autoTitle:false,autoSummary:false,commands:{},folders:[],side:249};
+const defaults={profile:'balanced',id:'main',theme:'auto',accent:'#c34c29',font:15,lang:'it',ctx:4096,temp:.6,system:'',metered:true,autoTitle:false,autoSummary:false,commands:{},folders:[],side:249};
 let writes=Promise.resolve(),failure=null,dirtyTimer,activeSave=0;
 function persist(c){
   if(!c||c.private||!chat(c.id))return Promise.resolve();
@@ -449,7 +450,7 @@ async function simple(model,text,signal,update=()=>{},extra={}){
   await stream('/ask',{model,text,think:false,temp:0,ctx:cfg.ctx,...extra},signal,p=>{
     output+=p.message?.content||p.response||'';if(output&&!first)first=performance.now()-start;last=p;update(output)
   });
-  return {output,load:Math.round((last?.load_duration||0)/1e6),time:Math.round(performance.now()-start),first:Math.round(first||0),stats:stats(last)}
+  return {output,speed:last?.eval_duration?last.eval_count*1e9/last.eval_duration:0,load:Math.round((last?.load_duration||0)/1e6),time:Math.round(performance.now()-start),first:Math.round(first||0),stats:stats(last)}
 }
 async function rag(c,q,signal){
   const docs=items('doc').filter(d=>c.project&&d.project===c.project||c.agent&&d.agent===c.agent);
@@ -585,7 +586,7 @@ async function parseFile(f,body){
 }
 let mediaUrl,photo,rotation=0,zoom=1,editor=null;
 function panel(title,html){
-  editor?.dispose();editor=null;
+  if(editor){const model=editor.getModel();editor.dispose();model?.dispose();editor=null}
   if(mediaUrl)URL.revokeObjectURL(mediaUrl);mediaUrl=null;
   const p=$('#panel');p.hidden=false;p.innerHTML='<div class="row bar"><strong>'+esc(title)+'</strong><div class="spacer"></div>'+link('closePanel','x','Chiudi')+'</div>'+html
 }
@@ -677,11 +678,20 @@ async function canvas(text=current?.canvas?.text||'',lang=current?.canvas?.lang|
       }
     }catch(err){error(err)}
   };
-  if(features.monaco){
+  if(features.monaco)try{
     if(!window.require)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='/vs/loader.js';s.onload=ok;s.onerror=no;document.head.append(s)});
     window.require.config({paths:{vs:'/vs'}});
-    window.require(['vs/editor/editor.main'],()=>{if(!area.isConnected)return;area.replaceChildren();editor=window.monaco.editor.create(area,{value:code.value,language:({js:'javascript',ts:'typescript',py:'python'})[lang]||lang,automaticLayout:true,theme:'vs-dark',minimap:{enabled:false}});editor.onDidChangeModelContent(remember)})
-  }
+    await new Promise((ok,no)=>window.require(['vs/editor/editor.main'],ok,no));
+    if(!area.isConnected)return;
+    const fallback=[...area.childNodes];area.replaceChildren();
+    const language=()=>({js:'javascript',ts:'typescript',py:'python',txt:'plaintext',cs:'csharp'})[val('language')]||val('language');
+    try{
+      editor=window.monaco.editor.create(area,{value:code.value,language:language(),automaticLayout:true,theme:'vs-dark',minimap:{enabled:false}});
+      editor.onDidChangeModelContent(remember);
+      $('#language').onchange=()=>window.monaco.editor.setModelLanguage(editor.getModel(),language());
+    }
+    catch(e){editor=null;area.replaceChildren(...fallback);throw e}
+  }catch{toast('Monaco non disponibile. Editor base attivo.')}
 }
 
 const ctxChoices=n=>[2048,4096,8192,16384].map(x=>opt(x,x,x===+n?x:null)).join('');
@@ -814,10 +824,91 @@ function restore(name){
     location.reload()
   },name?'Ripristina e riavvia':'Importa')
 }
+const profiles={eco:'Risparmio',balanced:'Bilanciato',max:'Massime prestazioni'};
+const gib=n=>(n/2**30).toLocaleString('it-IT',{maximumFractionDigits:1})+' GiB';
+const engine=m=>!m.ram?'A riposo':!m.vram?'CPU':m.vram>=m.ram?'GPU':'CPU + GPU';
+const eligible=()=>models.filter(m=>m.installed&&!['embed','ocr','translate'].includes(m.mode)&&(!m.caps?.length||m.caps.includes('completion')));
+let benchJob=null,progress='',machine;
+function signature(){
+  return JSON.stringify([machine.cpuName,machine.logical,machine.total,machine.adapters,cfg.profile,version,eligible().map(m=>[m.id,m.digest,m.size]).sort()])
+}
+function showLoaded(){
+  const hw=machine;
+  if(hw&&$('#loaded')?.isConnected)$('#loaded').innerHTML=models.filter(m=>m.installed).map(m=>'<div class="record"><div>'+esc(m.name)+'<small>'+engine(m)+(m.ram?' · '+gib(m.ram):m.size*1.35e9>hw.free-hw.reserve?' · RAM limitata':' · RAM sufficiente (stima)')+'</small></div>'+(m.ram?btn('unload','Libera',m.id):btn('info','Profilo',m.id))+'</div>').join('');
+}
+function renderBench(){
+  const el=$('#benchResults');
+  if(!el?.isConnected||!machine)return;
+  const report=cfg.benchmark?.key===signature()?cfg.benchmark:null;
+  const rows=report?.rows||[];
+  const ranked=rows.filter(r=>r.speed&&r.memory<machine.total-machine.reserve&&r.mode!=='complete')
+    .sort((a,b)=>b.speed-a.speed);
+  const best=ranked[0];
+  const completion=rows.filter(r=>r.speed&&r.mode==='complete'&&r.memory<machine.total-machine.reserve).sort((a,b)=>b.speed-a.speed)[0];
+  el.innerHTML='<div class="row"><strong>Benchmark automatico</strong><div class="spacer"></div>'+
+    (benchJob?btn('stopBench','Interrompi'):btn('runBench',report?'Ripeti':'Avvia test','','primary'))+'</div>'+
+    '<small>Una prova per modello, fino a 32 token. La classifica misura la velocità di generazione, escluso il caricamento.</small>'+
+    (benchJob?'<p role="status">'+esc(progress)+'</p>':report?
+      '<p>'+esc(new Date(report.date).toLocaleString('it-IT'))+' · '+profiles[cfg.profile]+'</p>'+
+      (best?'<p class="best">Chat più veloce entro il margine RAM · <b>'+esc(best.name)+'</b></p>':'')+
+      (completion?'<p>Per completare il codice · <b>'+esc(completion.name)+'</b></p>':'')+
+      rows.map(r=>'<div class="record"><div>'+esc(r.name)+'<small>'+esc(r.error||r.task+' · '+gib(r.memory)+(r.estimated?' stimati':'')+' · primo token '+r.first+' ms')+'</small></div>'+(r.speed?'<b>'+r.speed.toFixed(1)+' t/s</b>':'')+'</div>').join(''):
+      '<p>Confronta i modelli installati con richieste locali di prova.</p>');
+}
+function runBench(){
+  if(benchJob||!machine)return;
+  const list=eligible(),key=signature(),profile=cfg.profile;
+  if(!list.length)return toast('Nessun modello di testo disponibile');
+  progress='In coda';
+  benchJob=enqueue('Benchmark automatico',async signal=>{
+    const rows=[];
+    try{
+      for(const [i,m] of list.entries()){
+        signal.throwIfAborted();
+        progress=(i+1)+' / '+list.length+' · '+m.name;renderBench();
+        const row={name:m.name,task:m.task,mode:m.mode};rows.push(row);
+        try{
+          const hw=await desk('stats',{hardware:true,profile});
+          if(!m.ram&&m.size*1.35e9>hw.free-hw.reserve){row.error='Saltato per RAM insufficiente';continue}
+          const text=m.mode==='complete'?'def fibonacci(n):\n    ':'Scrivi i numeri da uno a cinquanta in lettere, separati da virgole.';
+          const result=await simple(m.id,text,signal,undefined,{profile,mode:m.mode,ctx:2048,benchmark:true});
+          if(!result.output.trim()||!result.speed)throw Error('Misura non disponibile');
+          await refresh();
+          const ram=byId(m.id)?.ram;
+          Object.assign(row,{speed:result.speed,first:result.first,memory:ram||m.size*1.35e9,estimated:!ram});
+        }catch(e){signal.throwIfAborted();row.error=e.message}
+      }
+      signal.throwIfAborted();
+      cfg.benchmark={date:Date.now(),key,rows};await configure();
+    }finally{benchJob=null;renderBench();showLoaded()}
+  });
+  renderBench()
+}
 async function lab(){
-  dialog('Strumenti locali','<div id="metrics">Misurazione…</div><div class="buttons">'+btn('arena','Arena e benchmark')+btn('queue','Coda')+btn('transfer','Trasferimenti')+btn('collection','Memoria','memory')+btn('commands','Comandi rapidi')+btn('secret','Chat privata')+btn('settings','Aspetto')+btn('data','Backup')+'</div><h3>Modelli installati</h3>'+models.filter(m=>m.installed).map(m=>'<div class="record"><div>'+esc(m.name)+'<small>'+fmt(m.size)+' · '+(m.ram?fmt(m.ram/1e9)+' in uso · '+Math.round(100*m.vram/m.ram)+'% GPU':'A riposo')+'</small></div>'+btn('info','Profilo',m.id)+'</div>').join(''),true);
-  const el=$('#metrics'),[s,v]=await Promise.all([desk('stats'),desk('space')]);
-  el.innerHTML='<strong>CPU '+s.cpu+'% · RAM '+fmt((v.total-v.free)/1e9)+' / '+fmt(v.total/1e9)+' · GPU '+(s.gpu===null?'n.d.':s.gpu+'%')+'</strong><br><small>Stima in base alla RAM libera, con margine per il contesto</small>'+models.map(m=>'<span class="badge">'+esc(m.name)+' · '+(m.size*1.5<v.free/1e9?'Compatibile':'RAM limitata')+'</span>').join('')
+  dialog('Strumenti locali','<section id="perf"><div id="metrics">Rilevamento hardware…</div>'+
+    '<div class="profileBar">'+Object.entries(profiles).map(([k,name])=>'<button class="soft" aria-pressed="'+(cfg.profile===k)+'" data-do="profile" data-id="'+k+'">'+name+'</button>').join('')+'</div>'+
+    '<small id="policy"></small><div id="benchResults"></div>'+check('autoBench','Ripeti alla prima apertura di Strumenti dopo un cambio di profilo o modelli',!!cfg.autoBench)+'</section>'+
+    '<div class="buttons">'+btn('arena','Arena')+btn('queue','Coda')+btn('transfer','Trasferimenti')+btn('collection','Memoria','memory')+btn('commands','Comandi rapidi')+btn('secret','Chat privata')+btn('settings','Aspetto')+btn('data','Backup')+'</div><h3>Modelli installati</h3><div id="loaded"></div>',true);
+  const el=$('#metrics');
+  $('#autoBench').onchange=async e=>{cfg.autoBench=e.target.checked;await configure()};
+  async function sample(first){
+    if(!el.isConnected||!$('#modal').open)return;
+    try{
+      const [hw,s]=await Promise.all([desk('stats',{hardware:true,profile:cfg.profile}),desk('stats'),refresh()]);
+      if(!el.isConnected||!$('#modal').open)return;
+      machine=hw;
+      const gpu=hw.adapters.map(g=>esc(g.name)+' · '+g.type).join('<br>')||'GPU non rilevata';
+      const modes=[...new Set(models.filter(m=>m.ram).map(engine))];
+      el.innerHTML='<strong>'+esc(hw.cpuName)+' · '+s.cpu+'%</strong><small>'+gpu+(s.gpu==null?'':' · Utilizzo GPU '+s.gpu+'%')+'</small>'+
+        '<p>Inferenza · <b>'+(modes.join(' / ')||(online?'Nessun modello attivo':'Ollama offline'))+'</b></p>'+
+        '<div class="row"><b>'+gib(hw.free)+' liberi</b><div class="spacer"></div>'+gib(hw.total)+' totali</div>'+
+        '<progress aria-label="RAM occupata" value="'+(hw.total-hw.free)+'" max="'+hw.total+'"></progress>';
+      $('#policy').textContent=hw.threads+' thread CPU su '+hw.logical+' · Rilascio dopo '+hw.keep+' di inattività · Riserva '+gib(hw.reserve)+'. '+(cfg.profile==='eco'?'Al cambio modello si libera il precedente.':'Se la RAM scarseggia si liberano prima i modelli inattivi meno recenti.');
+      showLoaded();
+      if(first){renderBench();if(cfg.autoBench&&online&&eligible().length&&cfg.benchmark?.key!==signature())runBench()}
+    }finally{if(el.isConnected&&$('#modal').open)setTimeout(()=>sample(false).catch(error),4000)}
+  }
+  await sample(true)
 }
 
 function switchModel(){
@@ -895,7 +986,7 @@ async function handle(act,id,b){
     case 'refresh':case 'status':await refresh(true);if(!online)dialog('Ollama offline','<p>Apri Ollama dal menu Start oppure esegui <code>ollama serve</code> in un terminale. Le conversazioni salvate restano consultabili.</p>'+btn('reconnect','Riprova'));break;case 'reconnect':close();return handle('status');
     case 'star':favorites.has(id)?favorites.delete(id):favorites.add(id);await configure();renderLibrary();break;
     case 'info':profile(m);break;
-    case 'unload':await api('/unload',{model:id});await refresh();toast('Memoria liberata');break;
+    case 'unload':await api('/unload',{model:id});await refresh();toast('Memoria liberata');if($('#modal').open&&$('#perf'))return lab();break;
     case 'custom':custom(id);break;
     case 'copy':return copy('ollama pull '+id);
     case 'install':if(cfg.metered)throw Error('Rete a consumo attiva.');
@@ -912,6 +1003,12 @@ async function handle(act,id,b){
       if(jobs.length||transfer)throw Error('Termina prima le operazioni attive.');
       flush();await writes;if(failure)throw failure;await desk('lock');location.reload();break;
     case 'settings':closeSide();settings();break;
+    case 'profile':
+      if(benchJob)return toast('Interrompi il benchmark prima di cambiare profilo.');
+      if(Object.hasOwn(profiles,id)){cfg.profile=id;await configure();return lab()}
+      break;
+    case 'runBench':return runBench();
+    case 'stopBench':benchJob?.ac.abort();break;
     case 'lab':return lab();
     case 'agents':collection('agent');break;
     case 'projects':collection('project');break;

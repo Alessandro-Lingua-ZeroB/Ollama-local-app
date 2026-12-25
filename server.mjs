@@ -1,3 +1,4 @@
+import {hardware,memoryManager,insertion} from './performance.mjs';
 import {createWorkspace,editSchema} from './workspace.mjs';
 import {createVault,helper} from './vault.mjs';
 import {readdirSync} from 'node:fs';
@@ -16,7 +17,9 @@ const root=fileURLToPath(new URL('.',import.meta.url));
 const extDir=join(homedir(),'.vscode','extensions');
 const ext=existsSync(extDir)?readdirSync(extDir).filter(x=>/^nettrash\.md-vscode-[\d.]+$/.test(x)).sort().at(-1):'';
 const rich=ext?join(extDir,ext,'media','rich'):join(root,'vendor');
-const vs=join(root,'node_modules','monaco-editor','min','vs');
+const vs=[join(root,'node_modules','monaco-editor','min','vs'),
+  ...[process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter(Boolean).map(base=>join(base,'Microsoft Office','root','Office16','ACCMonaco','vs'))
+].find(folder=>['loader.js','editor/editor.main.js','editor/editor.main.css'].every(f=>existsSync(join(folder,f))));
 function gpu(){
   if(process.platform!=='win32')return null;
   return new Promise(ok=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',"(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Measure-Object -Property UtilizationPercentage -Maximum).Maximum"],{windowsHide:true,timeout:4000},(e,v)=>ok(e||!v.trim()?null:Number(v.trim()))));
@@ -37,10 +40,12 @@ const local = m => !m.remote_model && !m.remote_host && !m.remote && m.details?.
 
 export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
   let vault;
+  const manage=memoryManager();
   const work=createWorkspace();
   const store=()=>vault??=createVault(folder);
   const base='http://127.0.0.1:'+Number(apiPort);
   const web=http.createServer(async(req,res)=>{
+    let lease;
     const ac=new AbortController();
     res.on('close',()=>ac.abort());
     const send=(obj,code=200)=>{
@@ -71,6 +76,7 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
       const allowedHosts=[host+':'+res.socket.localPort,'localhost:'+res.socket.localPort];
       if(!allowedHosts.includes(req.headers.host) || (req.headers.origin && req.headers.origin!=='http://'+req.headers.host)) fail('Origine non consentita.',403);
       if(req.method==='GET'&&/^\/rich\/(highlight\.min\.js|katex\.min\.(js|css)|mermaid\.min\.js|fonts\/[\w-]+\.woff2?)$|^\/vs\/(?:[\w-]+\/)*[\w.-]+\.(js|css|ttf)$/.test(req.url)){
+        if(req.url.startsWith('/vs/')&&!vs)fail('Editor assente',404);
         const p=join(req.url.startsWith('/vs/')?vs:rich,req.url.split('/').slice(2).join('/'));
         if(!existsSync(p))fail('Risorsa facoltativa assente',404);
         res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':'application/octet-stream');
@@ -87,9 +93,9 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
       if(req.method==='GET' && req.url==='/status'){
         store().guard(token);
         const [installed,ps,v]=await Promise.all([tags(),json('/api/ps',undefined,4000),json('/api/version',undefined,4000)]);
-        return send({version:v.version,monaco:existsSync(join(vs,'loader.js')),rich:existsSync(join(rich,'katex.min.js')),models:installed.map(m=>{
+        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.map(m=>{
           const p=ps.models.find(p=>p.name===m.name || p.digest && p.digest===m.digest);
-          return {name:m.name,size:m.size,caps:m.capabilities,ram:p?.size||0,vram:p?.size_vram||0};
+          return {name:m.name,digest:m.digest,size:m.size,caps:m.capabilities,ram:p?.size||0,vram:p?.size_vram||0};
         })});
       }
       if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work'].includes(req.url)) fail('Percorso non disponibile.',404);
@@ -102,6 +108,7 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         if(!data?.op)fail('Richiesta mancante');
         if(['parse','stats'].includes(data.op)){
           store().guard(token);
+          if(data.op==='stats'&&data.hardware)return send(await hardware(data.profile));
           if(data.op==='parse'){
             const input=Buffer.from(data.data,'base64');
             if(input.length>24*1024*1024)fail('Allegato oltre 24 MB');
@@ -149,6 +156,7 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         return send({vectors:r.embeddings});
       }
       if(req.url==='/unload'){
+        if(manage.busy(model))fail('Modello in uso. Attendi il termine della richiesta.',409);
         if(caps.includes('embedding'))await json('/api/embed',{model,input:[],keep_alive:0});
         else await json('/api/generate',{model,keep_alive:0,stream:false});
         return send({ok:true});
@@ -191,7 +199,13 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         path='/api/generate';
         const [before,...after]=data.text.split('<CURSOR>');
         payload.prompt=before; if(after.length)payload.suffix=after.join('<CURSOR>');
-        payload.options.num_predict=512;
+        payload.options.num_predict=after.length?96:512;
+        if(payload.suffix?.trim()){
+          payload.stream=false;
+          const next=payload.suffix.trimStart().split(/\r?\n/)[0];
+          if(next.length>=4)options.stop=['\n'+next,'\n\n'+next];
+          if(/\breturn[ \t]*$/.test(before)&&/^\s*\n/.test(payload.suffix))options.stop=['\n'];
+        }
       }else{
         const system=typeof data.system==='string'?data.system.slice(0,24000):'';
         const history=Array.isArray(data.history)?data.history.slice(-12).filter(m=>['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({role:m.role,content:m.content.slice(0,6000)})):[];
@@ -202,14 +216,27 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         }
         payload.messages=[...(system?[{role:'system',content:system}]:[]),...history,last];
       }
+      lease=await manage(model,entry.size,data.profile,json);
+      payload.keep_alive=lease.keep;
+      options.num_thread=lease.threads;
+      if(data.benchmark===true)options.num_predict=32;
+      if(!payload.stream){
+        const result=await json(path,payload);
+        result.response=insertion(result.response||'',payload.suffix);
+        await lease.finish();lease=null;
+        res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
+        return res.end(JSON.stringify(result)+'\n');
+      }
       const response=await call(path,payload);
       res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
       for await(const part of response.body) {
         if(res.destroyed)break;
         if(!res.write(part))await once(res,'drain',{signal:ac.signal});
       }
+      await lease.finish();lease=null;
       res.end();
     }catch(error){
+      if(lease)await lease.finish();
       if(res.destroyed)return;
       const message=error.status?error.message:error.name==='TimeoutError'?'Ollama non ha risposto in tempo.':'Ollama non raggiungibile. Avvialo e premi Aggiorna.';
       if(res.headersSent)res.end('\n'+JSON.stringify({error:message})+'\n');

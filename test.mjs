@@ -71,13 +71,13 @@ try{
   else{
     assert.equal((await post({model:'remote:latest',text:'Hi'})).status,403);
     assert.equal((await post({model:'qwen2.5-coder:1.5b-base',text:'ciao<CURSOR>fine',mode:'complete'})).status,200);
-    assert.equal(calls.at(-1)[1].suffix,'fine');
+    assert.equal(calls.findLast(([url])=>url==='/api/generate')[1].suffix,'fine');
     const emb=await post({model:'qwen3-embedding:0.6b',text:'SQL',mode:'embed',doc:'tabella'});
     assert.match((await emb.json()).text,/tabella/);
     const audio=await post({model:'gemma4:e2b',mode:'audio',wav:Buffer.from('RIFF0000WAVE').toString('base64')});
     assert.equal((await audio.json()).text,'ok');
     assert.equal((await post({model, image:'abc',text:'descrivi'})).status,200);
-    assert.deepEqual(calls.at(-1)[1].messages.at(-1).images,['abc']);
+    assert.deepEqual(calls.findLast(([url])=>url==='/api/chat')[1].messages.at(-1).images,['abc']);
   }
   if(real){
     const changes=await post({model,workspaceEdit:true,think:false,temp:0,text:'Return exactly one edit for file main.js replacing the unique text "const n = 1;" with "const n = 2;".'});
