@@ -1,0 +1,96 @@
+# LamaDesk · Studio locale
+
+## Workspace Dev
+
+Apri **Workspace Dev** dal menu laterale. Usa **Sfoglia** o incolla il percorso assoluto della cartella che contiene .git, poi premi **Apri progetto**. L'app richiede Git per Windows e una copia locale della repo. Non esegue clone, fetch, commit o push. Se una vecchia istanza è attiva, chiudila con Ctrl+C prima di riaprire Avvia.cmd.
+
+### Primo esercizio
+
+1. Apri una classe o un componente dall'albero. Seleziona un metodo nell'editor. Aggiungi al contesto fino a sei altri file premendo + accanto al nome. I file selezionati compaiono sopra la conversazione.
+2. Scegli Qwen 3.5 4B. In **Istruzioni** puoi specificare ad esempio «Mantieni Java 8, SmartClient e Oracle. Rispetta le dipendenze in uso e la struttura dei test esistenti».
+3. In **Pianifica** scrivi «Individua perché la lista è vuota quando il filtro è nullo. Proponi la correzione minima e un test di regressione». Verifica l'analisi e le fonti. Per proseguire usa **Modifica** e indica esattamente il cambiamento. Puoi usare anche **Genera test** o **Documenta** per proporre nuovi file.
+4. Premi **Rivedi proposta** per leggere il confronto. Scrivi solo dopo aver verificato ogni riga. Le sostituzioni richiedono un blocco testuale univoco. Se il modello non lo trova, seleziona un frammento più piccolo e riprova. Puoi scartare una proposta in blocco.
+5. Le modifiche manuali sono bozze in memoria. Ctrl+S apre il diff del file corrente, **Modifiche** mostra le bozze insieme. Il salvataggio avviene solo premendo **Scrivi**. Verifica prima di chiudere la scheda. Se il file sul disco cambia, la scrittura viene bloccata. Copia la bozza, scartala e ricarica il file per applicarla alla versione nuova.
+6. In **Test** avvia un comando solo per progetti di cui ti fidi. L'esecuzione usa i file sul disco. Controlla il log prima di inviarlo a **Debug**. Usa **Versioni** per vedere le ultime 60 scritture e ripristinare una modifica dopo il confronto. I file creati da quella modifica saranno rimossi se sono ancora identici. Le cartelle vuote possono restare. Il ripristino riguarda le scritture di LamaDesk, non i cambiamenti di altri programmi.
+
+### Ricerca, Git e strumenti
+
+- **Cerca** cerca nei sorgenti sul disco. Qwen3 Embedding 0.6B, se già installato, abilita l'indicizzazione facoltativa in memoria fino a 4.096 frammenti. L'indice dura nella sessione e va ricostruito dopo un aggiornamento. Le domande possono includere automaticamente estratti da altri file della stessa repo. Il contesto è limitato. I risultati e i riferimenti del modello vanno controllati.
+- **Git** mostra i candidati modificati, comprese le modifiche locali e i file nuovi. Seleziona un file per confrontarlo con HEAD. **Code review** usa il confronto selezionato o, senza selezione, estratti dei primi 10 file modificati. **Aggiorna** rilegge l'inventario dopo modifiche esterne.
+- **Dipendenze** legge fino a 80 manifest Maven, Gradle, npm, Python o .NET e fino a 250 voci per manifest. La vista è una stima statica delle dichiarazioni. Non risolve dipendenze transitive, profili o script dinamici.
+- **Test** propone i comandi riconosciuti sulla macchina, tra cui node --test, npm --offline test, mvn -o test, gradle --offline test, Python unittest e dotnet test --no-restore. Per Maven e Gradle serve il comando nel PATH. Non si installano strumenti o dipendenze. I test possono eseguire codice arbitrario del progetto con i permessi dell'utente, accedere alla rete e modificare altri file. Non sono isolati. Ogni avvio richiede conferma. Tempo massimo 120 secondi e ultimi 60.000 caratteri di output.
+- **IDE** esporta un file .code-workspace per la repo corrente. Aprilo da VS Code, quindi usa **Terminale → Esegui attività → LamaDesk · Piano locale**. L'attività avvia Claude Code tramite Ollama con il modello selezionato. Scegli Qwen 3.5 4B prima dell'esportazione. Il primo avvio può chiedere autorizzazioni. Rifiuta eventuali download sulla rete a consumo. Per Continue controlla il profilo locale con Qwen 3.5 4B per chat, edit e apply e Qwen 2.5 Coder 1.5B Base per autocomplete. Il workspace imposta la disattivazione della telemetria di Continue. Controlla anche le preferenze utente. I programmi esterni hanno autorizzazioni e impostazioni di rete proprie.
+
+### Limiti e riservatezza
+
+Vengono considerati fino a 12.000 percorsi con estensioni supportate e file UTF-8 fino a 512 KiB. I controlli escludono percorsi ignorati, cartelle nascoste, output di build, collegamenti e nomi tipici di file sensibili. La lettura filtra anche alcune credenziali riconoscibili. I controlli non identificano tutti i segreti. La lista può mostrare nomi di file che la lettura esclude successivamente. Usa solo repository affidabili e tieni i segreti fuori dai sorgenti. I filtri non sono applicati ai programmi esterni, ai test o al testo incollato manualmente.
+
+Conversazione della repo (ultimi 80 messaggi), istruzioni, percorsi e copie dei file prima e dopo le scritture sono contenuti nell'archivio SQLite e nei backup, anche dopo aver chiuso il progetto. Per dati sensibili configura la password prima di iniziare. **Svuota chat** rimuove i messaggi della repo dal database corrente. La cronologia dei file e i backup restano disponibili. Il blocco automatico è sospeso mentre ci sono bozze o proposte da verificare. Proteggi la sessione Windows se ti allontani. Le proposte non confermate non sopravvivono alla chiusura della pagina.
+
+Per verificare le funzioni del workspace esegui `node test-work.mjs` nella cartella dell'app. Viene generata una repo temporanea sintetica. Il test copre anche il flusso dell'interfaccia con un DOM simulato. La prova reale `node test.mjs --real` chiede al modello installato anche una modifica strutturata di esempio.
+
+## Primo avvio e aggiornamenti
+
+1. Se la vecchia versione è aperta, attendi il salvataggio, chiudi le schede e arresta il suo terminale con Ctrl+C. Se usi lo ZIP estrai l'intero pacchetto. Per gli aggiornamenti futuri conserva la cartella nascosta `.lamadesk` insieme al server.
+2. Fai doppio clic su **Avvia.cmd**. Lascia aperto il terminale. Apri [LamaDesk](http://127.0.0.1:3210/) nello stesso profilo del browser che usavi prima. Se vedi ancora la versione precedente premi Ctrl+F5.
+3. Controlla **Conversazioni** e apri una vecchia foto. Al primo avvio LamaDesk copia in SQLite le conversazioni e gli allegati disponibili in IndexedDB e le vecchie bozze recuperabili. I dati originali restano nel browser. Per importare da un altro profilo apri lì lo stesso indirizzo e scegli **Archivio e backup → Recupera dal browser**. Le chat con lo stesso identificativo vengono saltate.
+4. In **Impostazioni** scegli il modello predefinito. Su questo computer puoi partire da Qwen 3.5 4B. Per completare un frammento di codice puoi usare Qwen 2.5 Coder 1.5B Base. Entrambi erano presenti durante il test. Per installare la web app usa il menu del browser, se disponibile. Anche nella finestra installata serve il server locale.
+
+## Privacy e rete a consumo
+
+L'interfaccia comunica con il server su 127.0.0.1 e il server inoltra le richieste a Ollama su 127.0.0.1, porta 11434. Se deve avviare Ollama lo fa con OLLAMA_NO_CLOUD=1. Un servizio già in esecuzione mantiene la sua configurazione. LamaDesk rifiuta i nomi cloud e verifica i metadati dei modelli prima di usarli. Non richiede chiavi né accesso.
+
+**Rete a consumo** è attiva per impostazione iniziale. Il pulsante **Copia comando** copia soltanto il testo. Quando vorrai scaricare un modello, disattiva il blocco nelle impostazioni e conferma esplicitamente il download nella scheda del modello. Segui il progresso da **Strumenti → Trasferimenti**. Il blocco riguarda LamaDesk, non i comandi che lanci nel terminale o gli aggiornamenti di altre app. I collegamenti esterni nelle risposte si aprono solo se li selezioni.
+
+I dati sono in `.lamadesk/lamadesk.sqlite` accanto a server.mjs. Verifica che la cartella non sia sincronizzata da programmi esterni se vuoi mantenere tutto offline. Il server è pensato per un solo utente. Evita modifiche contemporanee alla stessa chat. In caso di conflitto esporta la copia in Markdown prima di ricaricare.
+
+- **Archivio e backup** mostra il percorso e lo spazio occupato. La prima apertura giornaliera con dati crea una copia completa in `.lamadesk/backup`. Le copie restano su disco. Crea un backup manuale dopo una sessione importante. Controlla periodicamente lo spazio disponibile.
+- **Esporta ZIP** include file e conversazioni persistenti, impostazioni, note e indici. **Importa ZIP** aggiunge gli elementi mancanti. Il ripristino di un backup locale sostituisce l'archivio dopo una copia di sicurezza. Per archivi oltre 256 MiB di dati serializzati usa le copie locali e, a server spento, copia tutta la cartella `.lamadesk` su un altro supporto. Usa solo backup che hai creato tu.
+- **Proteggi con password** cifra i contenuti in SQLite e le nuove copie. La password è facoltativa, minimo 10 caratteri, senza recupero. Restano leggibili identificativi, tipi dei record e dimensioni. Le vecchie copie e i dati nel browser mantengono la protezione originale. Dopo l'importazione vale la protezione dell'archivio di destinazione. Impostala prima di importare se vuoi conservare la cifratura. Usa lo scudo per bloccare subito la sessione. Il blocco automatico interviene dopo circa 30 minuti di inattività a operazioni concluse.
+- **Strumenti → Chat privata** tiene chat e file nella scheda fino a chiusura o ricarica. Se scegli esplicitamente Ricorda o esporti un file, quella copia resta. I file scaricati come originali e i Markdown non sono cifrati dall'app.
+
+## Conversazioni e strumenti
+
+- Usa il pulsante con i tre punti della conversazione per rinominarla, fissarla, colorarla, etichettarla, archiviarla o spostarla nel cestino. Il + accanto a Conversazioni gestisce anche le sottocartelle. Trascina una chat per spostarla.
+- Sotto un messaggio trovi copia, citazione, segnalibro, memoria e ramificazioni. Modifica e Rigenera creano un ramo che conserva la versione precedente. Puoi cambiare chat durante la generazione. La coda lavora in sequenza finché la scheda resta aperta.
+- Il contatore stima il contesto testuale. Il modello riceve fino agli ultimi 12 messaggi, le istruzioni, i messaggi fissati, le memorie pertinenti e il riassunto. Gli allegati inviati in precedenza restano consultabili. Per riesaminarli puoi allegarli di nuovo. Titoli e riassunti automatici sono facoltativi e usano il modello locale.
+- Trascina, incolla o seleziona fino a 10 allegati, 24 MiB ciascuno, 48 MiB totali. Le foto JPEG, PNG e WebP si aprono con un clic. Puoi scorrere con le frecce, ingrandire, ruotare, affiancare due foto o salvare una copia ritagliata. Per trascrivere usa un solo WAV e un modello audio. Il microfono richiede il permesso del browser.
+- Le anteprime comprendono PDF, DOCX, XLSX, CSV, JSON, XML, testo, codice e ZIP. Vengono estratti al massimo 400.000 caratteri dai documenti strutturati, fino a 300 pagine PDF o 20 fogli da 500 righe e 40 colonne. I PDF scansionati richiedono OCR su immagini. Per allegati lunghi il modello riceve una selezione di estratti. Controlla sempre gli originali.
+- **Canvas** apre il codice accanto alla chat. Le modifiche all'ultimo documento vengono salvate con la conversazione. Salva su disco prima di modificare un secondo documento. Cerca e sostituisci, confronta le differenze e scegli se applicare una proposta del modello. La formattazione integrata è essenziale. Verifica il risultato prima di riutilizzarlo.
+- **Assistenti** include modelli per Jarvis, Java, SQL, SmartClient, studio, traduzione, scrittura e immagini. Scegli un modello installato, imposta le istruzioni e aggiungi documenti all'assistente o al progetto. Il recupero usa parole chiave e mostra gli estratti nel menu della risposta. Con Qwen3 Embedding installato, aggiungi di nuovo i documenti per indicizzarli semanticamente.
+- **Arena** misura un modello alla volta, confronta due risposte e salva i tuoi voti. **Strumenti** mostra CPU, RAM e GPU se disponibile. Le indicazioni di compatibilità sono stime. **Crea variante** accetta le direttive FROM, SYSTEM e PARAMETER temperature su singole righe con una base già installata.
+- **Impostazioni** gestisce tema, accento, testo, densità e lingua dei menu principali. Le finestre avanzate restano in italiano. Ridimensiona il pannello trascinando il bordo destro. Le modalità Focus e schermo intero sono nel menu della chat.
+
+| Scorciatoia | Funzione |
+|---|---|
+| Ctrl+K, Ctrl+P, Ctrl+B | Nuova chat, comandi, barra laterale |
+| Ctrl+Shift+F, Ctrl+F in chat | Ricerca globale, ricerca nella conversazione |
+| Ctrl+Shift+M, Ctrl+Shift+C | Cambia modello, copia ultima risposta |
+| Invio, Shift+Invio | Invia, vai a capo |
+| Esc | Chiudi finestra o interrompi la risposta |
+| / | Cerca modelli nella libreria o apri comandi nel messaggio |
+
+## Modelli e attività
+
+| Modello | Uso |
+|---|---|
+| qwen3.5:4b | Chat e immagini. Il ragionamento è facoltativo. |
+| qwen3.5:2b | Domande rapide e formattazione. |
+| qwen3.5:9b | Ragionamento attivo di default. |
+| qwen2.5-coder:7b | Programmazione, refactoring e debug. |
+| qwen2.5-coder:1.5b-base | Inserisci il codice e usa il segnaposto `<CURSOR>` per indicare il punto da completare. Senza segnaposto il completamento avviene in coda. |
+| gemma4:e2b | Immagini e audio. Per trascrivere allega un WAV e lascia il messaggio vuoto. |
+| translategemma:4b | Scegli lingua di origine e destinazione, quindi incolla il testo. |
+| ministral-3:3b | Scrittura e revisione. |
+| nemotron-3.5-bolt:e2b | Progettazione di automazioni. Nessuna esecuzione di comandi o strumenti sul PC. |
+| glm-ocr:q8_0 | Allega l'immagine di una pagina e scegli testo, tabella o formula. |
+| qwen3-embedding:0.6b | Allega un testo e scrivi la domanda. Vengono restituiti i tre passaggi più simili, senza creare un indice permanente. |
+
+## Componenti e controlli
+
+Il client usa moduli JavaScript, HTML e CSS locali. Il server richiede Node.js con node:sqlite, verificato su Node 24. Per anteprime strutturate e ZIP serve Python 3 nel PATH. I PDF usano PyMuPDF oppure pypdf. I fogli Excel usano openpyxl. Sono già presenti su questo computer. Nessuna installazione automatica.
+
+Canvas usa l'editor integrato. Se in futuro installerai monaco-editor 0.52.2 nella cartella node_modules del progetto, il client potrà caricare il relativo editor AMD. Evidenziazione avanzata, formule e diagrammi vengono cercati nella cartella locale rich dell'estensione Markdown nettrash.md-vscode oppure in vendor. Non sono inclusi nello ZIP. In loro assenza resta il testo sorgente. Per i PDF si usa il visualizzatore del browser con il testo estratto a seguire.
+
+Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-client.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Per una prova reale con il modello già installato usa `node test.mjs --real`. Il test apre un server Ollama temporaneo sulla porta 11442 e richiede qwen3.5:4b.
+

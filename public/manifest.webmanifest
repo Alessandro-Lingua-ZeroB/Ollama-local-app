@@ -1,0 +1,17 @@
+{
+  "name": "LamaDesk · Studio locale",
+  "short_name": "LamaDesk",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "background_color": "#faf8f4",
+  "theme_color": "#c34c29",
+  "icons": [
+    {
+      "src": "/lama.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

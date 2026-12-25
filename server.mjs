@@ -1,0 +1,250 @@
+import {createWorkspace,editSchema} from './workspace.mjs';
+import {createVault,helper} from './vault.mjs';
+import {readdirSync} from 'node:fs';
+import {homedir,cpus} from 'node:os';
+import {execFile} from 'node:child_process';
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { resolve, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { once } from 'node:events';
+
+const root=fileURLToPath(new URL('.',import.meta.url));
+const extDir=join(homedir(),'.vscode','extensions');
+const ext=existsSync(extDir)?readdirSync(extDir).filter(x=>/^nettrash\.md-vscode-[\d.]+$/.test(x)).sort().at(-1):'';
+const rich=ext?join(extDir,ext,'media','rich'):join(root,'vendor');
+const vs=join(root,'node_modules','monaco-editor','min','vs');
+function gpu(){
+  if(process.platform!=='win32')return null;
+  return new Promise(ok=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',"(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Measure-Object -Property UtilizationPercentage -Maximum).Maximum"],{windowsHide:true,timeout:4000},(e,v)=>ok(e||!v.trim()?null:Number(v.trim()))));
+}
+const ticks=()=>cpus().reduce(([idle,total],c)=>[idle+c.times.idle,total+Object.values(c.times).reduce((a,b)=>a+b,0)],[0,0]);
+const host = '127.0.0.1';
+const port = 3210;
+const address = 'http://' + host + ':' + port;
+const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/css'],
+  '/work.js':['work.js','text/javascript'],'/work.css':['work.css','text/css'],
+  '/extra.css':['extra.css','text/css'],'/render.js':['render.js','text/javascript'],'/sw.js':['sw.js','text/javascript'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],'/app.js':['app.js','text/javascript'], '/art.js':['art.js','text/javascript'],
+  '/lama.svg':['lama.svg','image/svg+xml']};
+const fail = (message,status=400) => { throw Object.assign(new Error(message), {status}) };
+const bounded = (n,min,max,def)=>Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;
+const localName = name => typeof name==='string' && /^[a-z0-9][a-z0-9_.-]*(:[a-z0-9_.-]+)?$/i.test(name)
+  && !/(^|[-.:])cloud($|[-.:])/i.test(name);
+const local = m => !m.remote_model && !m.remote_host && !m.remote && m.details?.family !== 'cloud';
+
+export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
+  let vault;
+  const work=createWorkspace();
+  const store=()=>vault??=createVault(folder);
+  const base='http://127.0.0.1:'+Number(apiPort);
+  const web=http.createServer(async(req,res)=>{
+    const ac=new AbortController();
+    res.on('close',()=>ac.abort());
+    const send=(obj,code=200)=>{
+      if(res.destroyed) return;
+      res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify(obj));
+    };
+    async function call(path,body,ms=300000) {
+      const multipart=body instanceof FormData;
+      const response=await fetch(base+path,{
+        method:body?'POST':'GET', redirect:'error',
+        signal:AbortSignal.any([ac.signal,AbortSignal.timeout(ms)]),
+        headers:body&&!multipart?{'Content-Type':'application/json'}:{},
+        body:multipart?body:JSON.stringify(body)
+      });
+      if(!response.ok) {
+        const info=await response.json().catch(()=>({}));
+        fail(info.error?.message || info.error || 'Operazione non riuscita in Ollama.',502);
+      }
+      return response;
+    }
+    const json=async(...args)=>(await call(...args)).json();
+    const tags=async()=> (await json('/api/tags',undefined,4000)).models.filter(m=>localName(m.name)&&local(m));
+    try{
+      res.setHeader('Cache-Control','no-store');
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('Content-Security-Policy',"default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      const allowedHosts=[host+':'+res.socket.localPort,'localhost:'+res.socket.localPort];
+      if(!allowedHosts.includes(req.headers.host) || (req.headers.origin && req.headers.origin!=='http://'+req.headers.host)) fail('Origine non consentita.',403);
+      if(req.method==='GET'&&/^\/rich\/(highlight\.min\.js|katex\.min\.(js|css)|mermaid\.min\.js|fonts\/[\w-]+\.woff2?)$|^\/vs\/(?:[\w-]+\/)*[\w.-]+\.(js|css|ttf)$/.test(req.url)){
+        const p=join(req.url.startsWith('/vs/')?vs:rich,req.url.split('/').slice(2).join('/'));
+        if(!existsSync(p))fail('Risorsa facoltativa assente',404);
+        res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':'application/octet-stream');
+        return res.end(await readFile(p));
+      }
+      if(req.method==='GET' && Object.hasOwn(files,req.url)){
+        const [file,mime]=files[req.url];
+        const src=await readFile(new URL('./public/'+file,import.meta.url));
+        res.writeHead(200,{'Content-Type':mime+'; charset=utf-8'});
+        return res.end(src);
+      }
+      if(req.method==='GET' && req.url==='/health') return send({app:'LamaDesk',version:5});
+      const token=req.headers['x-session'];
+      if(req.method==='GET' && req.url==='/status'){
+        store().guard(token);
+        const [installed,ps,v]=await Promise.all([tags(),json('/api/ps',undefined,4000),json('/api/version',undefined,4000)]);
+        return send({version:v.version,monaco:existsSync(join(vs,'loader.js')),rich:existsSync(join(rich,'katex.min.js')),models:installed.map(m=>{
+          const p=ps.models.find(p=>p.name===m.name || p.digest && p.digest===m.digest);
+          return {name:m.name,size:m.size,caps:m.capabilities,ram:p?.size||0,vram:p?.size_vram||0};
+        })});
+      }
+      if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work'].includes(req.url)) fail('Percorso non disponibile.',404);
+      if(req.headers['content-type']!=='application/json' || req.headers['x-lamadesk']!=='1') fail('Richiesta non valida.',403);
+      const parts=[]; let bytes=0;
+      for await (const chunk of req){ bytes+=chunk.length; if(bytes>(req.url==='/desk'?350:96)*1024*1024)fail('Allegato troppo grande.',413);parts.push(chunk); }
+      let data;
+      try{data=JSON.parse(Buffer.concat(parts).toString())}catch{fail('JSON non valido.')}
+      if(req.url==='/desk'){
+        if(!data?.op)fail('Richiesta mancante');
+        if(['parse','stats'].includes(data.op)){
+          store().guard(token);
+          if(data.op==='parse'){
+            const input=Buffer.from(data.data,'base64');
+            if(input.length>24*1024*1024)fail('Allegato oltre 24 MB');
+            return send(JSON.parse(await helper('extract',input,String(data.ext).slice(0,12))));
+          }
+          const a=ticks(),g=gpu();await sleep(420);const b=ticks();
+          return send({cpu:Math.round(100*(1-(b[0]-a[0])/(b[1]-a[1]||1))),gpu:await g});
+        }
+        try{
+          const r=await store().run(data,token);
+          if(Buffer.isBuffer(r)){res.setHeader('Content-Type','application/zip');return res.end(r)}
+          return send(r);
+        }catch(e){if(e.status)throw e;fail('Errore di archivio locale. Controlla spazio e permessi.',500)}
+      }
+      store().guard(token);
+      if(req.url==='/work'){
+        try{return send(await work(data,store(),token,ac.signal))}
+        catch(e){if(e.status)throw e;fail('Operazione non riuscita. Verifica permessi, percorso e disponibilità del file.',422)}
+      }
+      const model=data?.model;
+      if(!localName(model))fail('Sono ammessi solo modelli locali.',403);
+      async function pipe(path,payload){
+        const r=await call(path,payload,6*3600000);
+        res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
+        for await(const part of r.body){if(res.destroyed)break;if(!res.write(part))await once(res,'drain',{signal:ac.signal})}
+        res.end();
+      }
+      if(req.url==='/install'){
+        const prefs=await store().run({op:'read',id:'prefs:main'},token);
+        if(prefs.item?.metered!==false||data.confirm!==model)fail('Download bloccato.',403);
+        return await pipe('/api/pull',{model,stream:true});
+      }
+      const entry=(await tags()).find(m=>m.name===model);
+      if(!entry)fail('Modello non installato. Nessun download avviato.',409);
+      const detail=await json('/api/show',{model},12000);
+      if(!local(detail))fail('Il modello richiede un servizio remoto.',403);
+      const caps=detail.capabilities||entry.capabilities||[];
+      if(req.url==='/custom'){
+        if(!localName(data.name)||!/^local-[a-z0-9-]+:latest$/.test(data.name)||(await tags()).some(m=>m.name===data.name))fail('Scegli un nome disponibile.');
+        return await pipe('/api/create',{model:data.name,from:model,system:String(data.system).slice(0,5000),parameters:{temperature:bounded(data.temp,0,1.5,.5)},stream:true});
+      }
+      if(req.url==='/vectors'){
+        if(!caps.includes('embedding')||!Array.isArray(data.input)||data.input.length>16||data.input.some(t=>typeof t!=='string'||t.length>4000))fail('Dati di ricerca non validi.');
+        const r=await json('/api/embed',{model,input:data.input});
+        return send({vectors:r.embeddings});
+      }
+      if(req.url==='/unload'){
+        if(caps.includes('embedding'))await json('/api/embed',{model,input:[],keep_alive:0});
+        else await json('/api/generate',{model,keep_alive:0,stream:false});
+        return send({ok:true});
+      }
+      const text=typeof data.text==='string'?data.text.trim():'';
+      if(text.length>50000)fail('Testo troppo lungo. Riduci il messaggio a 50.000 caratteri.');
+      const options={temperature:bounded(data.temp,0,1.5,0.6),num_ctx:[2048,4096,8192,16384].includes(data.ctx)?data.ctx:4096};
+      if(data.mode==='audio'){
+        if(!caps.includes('audio')||!data.wav)fail('Per la trascrizione servono un modello audio e un file WAV.');
+        const bytes=Buffer.from(data.wav,'base64');
+        if(bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WAVE')fail('File WAV non valido.');
+        const form=new FormData();
+        form.set('model',model);form.set('file',new Blob([bytes],{type:'audio/wav'}),'audio.wav');form.set('response_format','json');
+        const result=await json('/v1/audio/transcriptions',form);
+        return send({text:result.text});
+      }
+      if(!text)fail('Scrivi un messaggio.');
+      if(data.mode==='embed'){
+        if(!caps.includes('embedding'))fail('Modello non compatibile con la ricerca.');
+        const doc=typeof data.doc==='string'?data.doc.trim():'';
+        if(!doc||doc.length>60000)fail('Allega un documento di testo fino a 60.000 caratteri.');
+        const chunks=[];
+        for(let i=0;i<doc.length;i+=850) chunks.push(doc.slice(i,i+1000));
+        const vectors=[];
+        const input=['Instruct: Retrieve relevant passages for this query\nQuery: '+text,...chunks];
+        for(let i=0;i<input.length;i+=8){
+          const r=await json('/api/embed',{model,input:input.slice(i,i+8),keep_alive:'5m'});
+          vectors.push(...r.embeddings);
+        }
+        const q=vectors.shift();
+        const matches=chunks.map((body,i)=>({body,score:vectors[i].reduce((s,x,j)=>s+x*q[j],0)})).sort((a,b)=>b.score-a.score).slice(0,3);
+        return send({text:matches.map((m,i)=>'**Passaggio '+(i+1)+' · similarità '+m.score.toFixed(3)+'**\n'+m.body).join('\n\n')});
+      }
+      if(!caps.includes('completion'))fail('Questo modello non supporta la generazione di testo.');
+      const payload={model,options,stream:true,keep_alive:'5m'};
+      if(data.workspaceEdit===true){payload.format=editSchema;options.num_predict=4096}
+      if(caps.includes('thinking'))payload.think=!!data.think;
+      let path='/api/chat';
+      if(data.mode==='complete'){
+        path='/api/generate';
+        const [before,...after]=data.text.split('<CURSOR>');
+        payload.prompt=before; if(after.length)payload.suffix=after.join('<CURSOR>');
+        payload.options.num_predict=512;
+      }else{
+        const system=typeof data.system==='string'?data.system.slice(0,24000):'';
+        const history=Array.isArray(data.history)?data.history.slice(-12).filter(m=>['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({role:m.role,content:m.content.slice(0,6000)})):[];
+        const last={role:'user',content:text};
+        if(data.image||data.images?.length){
+          if(!caps.includes('vision'))fail('Il modello non supporta immagini.');
+          last.images=data.images||[data.image];
+        }
+        payload.messages=[...(system?[{role:'system',content:system}]:[]),...history,last];
+      }
+      const response=await call(path,payload);
+      res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
+      for await(const part of response.body) {
+        if(res.destroyed)break;
+        if(!res.write(part))await once(res,'drain',{signal:ac.signal});
+      }
+      res.end();
+    }catch(error){
+      if(res.destroyed)return;
+      const message=error.status?error.message:error.name==='TimeoutError'?'Ollama non ha risposto in tempo.':'Ollama non raggiungibile. Avvialo e premi Aggiorna.';
+      if(res.headersSent)res.end('\n'+JSON.stringify({error:message})+'\n');
+      else send({error:message},error.status||503);
+    }
+  });
+  web.on('close',()=>vault?.close());
+  return web;
+}
+
+async function start(){
+  const open=()=>{if(process.argv.includes('--open')&&process.platform==='win32')
+    spawn('rundll32.exe',['url.dll,FileProtocolHandler',address],{windowsHide:true,stdio:'ignore'}).unref()};
+  const api=process.argv.includes('--isolated')?11439:11434;
+  const server=dashboard(api);
+  server.on('error',async e=>{
+    if(e.code==='EADDRINUSE'){
+      try{const info=await (await fetch(address+'/health',{redirect:'error'})).json();if(info.app==='LamaDesk'&&info.version===5)return open();if(info.app==='LamaDesk')console.error('Chiudi la precedente versione di LamaDesk con Ctrl+C e riapri Avvia.cmd.')}catch{}
+    }
+    console.error('Porta 3210 non disponibile.',e.message);process.exitCode=1;
+  });
+  server.listen(port,host,async()=>{
+    console.log('LamaDesk  |  '+address+'\nLascia aperta questa finestra. Premi Ctrl+C per uscire.');
+    const ready=async()=>{try{return (await fetch('http://'+host+':'+api+'/api/version',{signal:AbortSignal.timeout(1400),redirect:'error'})).ok}catch{return false}};
+    if(!await ready()){
+      const exe=join(process.env.USERPROFILE||'','AppData','Local','Programs','Ollama','ollama.exe');
+      const child=spawn(existsSync(exe)?exe:'ollama',['serve'],{windowsHide:true,stdio:'ignore',
+        env:{...process.env,OLLAMA_HOST:host+':'+api,OLLAMA_NO_CLOUD:'1',OLLAMA_NOPRUNE:'1'}});
+      child.on('error',()=>console.error('Avvia Ollama manualmente.'));
+      process.on('exit',()=>{if(child.pid&&child.exitCode===null)child.kill()});
+      for(let i=0;i<16 && child.exitCode===null;i++){await sleep(250);if(await ready())break;}
+    }
+    open();
+  });
+  process.once('SIGINT',()=>process.exit(0));
+  process.once('SIGTERM',()=>process.exit(0));
+}
+if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url))start();
