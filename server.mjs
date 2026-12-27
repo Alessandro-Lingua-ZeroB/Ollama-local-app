@@ -29,6 +29,7 @@ const host = '127.0.0.1';
 const port = 3210;
 const address = 'http://' + host + ':' + port;
 const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/css'],
+  '/guide.js':['guide.js','text/javascript'],'/studio.css':['studio.css','text/css'],
   '/work.js':['work.js','text/javascript'],'/work.css':['work.css','text/css'],
   '/extra.css':['extra.css','text/css'],'/render.js':['render.js','text/javascript'],'/sw.js':['sw.js','text/javascript'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],'/app.js':['app.js','text/javascript'], '/art.js':['art.js','text/javascript'],
   '/lama.svg':['lama.svg','image/svg+xml']};

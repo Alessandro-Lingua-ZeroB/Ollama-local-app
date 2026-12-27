@@ -14,7 +14,9 @@ export async function testStudio(base,root){
     setSelectionRange(s,e){this.selectionStart=s;this.selectionEnd=e}
     querySelector(){return new Element()}
     querySelectorAll(){return []}
-    focus(){}
+    focus(){document.activeElement=this}
+    select(){this.setSelectionRange(0,this.value.length)}
+    addEventListener(){}
     showModal(){this.open=true}
     close(){this.open=false}
   }
@@ -47,6 +49,18 @@ export async function testStudio(base,root){
   const click=async(a,v)=>{paths.get('#developer').onclick(event(a,v));await wait(()=>!studio.hasDraft()||paths.get('#developer').html.includes('Risposta pronta')||$('review').open)};
   await click('open','main.js');
   assert.match($('editor').value,/demo = 2/);
+  assert.equal(document.activeElement,$('editor'));
+  assert.equal($('editor').selectionStart,0);
+  assert.equal(studio.focusFilter(),true);
+  assert.equal(document.activeElement,$('filter'));
+  $('editor').setSelectionRange(2,5);
+  await click('open','note.md');
+  assert.match($('main').innerHTML,/main.js/);
+  assert.match($('main').innerHTML,/note.md/);
+  await click('closeTab','note.md');
+  assert.equal($('editor').selectionStart,2);
+  assert.equal($('editor').selectionEnd,5);
+  $('editor').setSelectionRange(0,0);
   $('mode').onchange({target:{value:'plan'}});$('question').oninput({target:{value:'Porta demo a 4'}});
   await click('ask');assert.match($('ai').innerHTML,/Piano/);
   await click('ask');assert.match($('ai').innerHTML,/Proposta da verificare/);
@@ -60,6 +74,13 @@ export async function testStudio(base,root){
   assert.equal(exported.settings['continue.telemetryEnabled'],false);
   assert.deepEqual(exported.tasks.tasks[0].args,['launch','claude','--model','qwen3.5:4b','--','--permission-mode','plan']);
   await click('exit');assert.ok($('start'));
+  await wait(()=>paths.get('#developer').html.includes('id="dw-start"'));
+  assert.equal(studio.focusFilter(),false);
+  const recents=async()=> (await (await api('/desk',{op:'read',id:'prefs:recentRepos'})).json()).item.repos;
+  assert.equal((await recents())[0].root,realpathSync.native(root));
+  await click('forget','0');
+  await wait(()=>$('status').textContent?.startsWith('Rimossa'));
+  assert.equal((await recents()).length,0);
   const opts=new Map([['x.js',{file:'x.js',text:'a a'}]]);
   assert.throws(()=>applyEdits([{file:'x.js',before:'a',after:'z'}],opts),/ambiguo/);
   console.log('Interfaccia simulata · repo, piano, proposta, anteprima, scrittura e cronologia OK')

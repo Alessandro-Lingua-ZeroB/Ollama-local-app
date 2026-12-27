@@ -4,23 +4,26 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ce4c23">
 <title>LamaDesk · Modelli locali</title>
-<link rel="icon" href="/lama.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/extra.css"><link rel="stylesheet" href="/work.css">
+<link rel="icon" href="/lama.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/extra.css"><link rel="stylesheet" href="/work.css"><link rel="stylesheet" href="/studio.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body class="boot"><div id="boot">LamaDesk · Apertura archivio…</div>
 <button id="veil" aria-label="Chiudi menu" hidden></button>
 <aside id="side">
   <button class="brand" data-do="home"><img src="/lama.svg" width="36" height="36" alt="">LamaDesk</button>
-  <button class="primary new" data-do="new"><i data-icon="plus"></i>Nuova chat<span>Ctrl K</span></button>
+  <div class="new-row">
+    <button class="primary new" data-do="new"><i data-icon="plus"></i>Nuova chat<span>Ctrl K</span></button>
+    <button class="icon private" data-do="secret" aria-label="Nuova chat privata" title="Nuova chat privata"><i data-icon="private"></i></button>
+  </div>
   <nav aria-label="Libreria">
     <button data-page="home"><i data-icon="grid"></i>Modelli<b id="allCount"></b></button>
     <button data-page="fav"><i data-icon="star"></i>Preferiti<b id="favCount"></b></button>
     <button data-page="ram"><i data-icon="cpu"></i>In memoria<b id="ramCount"></b></button>
-    <button data-page="work"><i data-icon="panel"></i>Workspace Dev</button>
-    <button data-do="agents"><i data-icon="chat"></i>Assistenti</button>
-    <button data-do="projects"><i data-icon="box"></i>Progetti</button>
-    <button data-do="arena"><i data-icon="panel"></i>Arena</button>
-    <button data-do="lab"><i data-icon="list"></i>Strumenti</button>
+    <button data-page="work"><i data-icon="code"></i>Workspace Dev</button>
+    <button data-do="agents"><i data-icon="spark"></i>Assistenti</button>
+    <button data-do="projects"><i data-icon="folder"></i>Progetti</button>
+    <button data-do="arena"><i data-icon="arena"></i>Arena</button>
+    <button data-do="lab"><i data-icon="sliders"></i>Strumenti</button>
   </nav>
   <div class="recent"><div class="row"><h4>Conversazioni</h4><button class="icon" data-do="search" title="Cerca nelle chat"><i data-icon="search"></i></button><button class="icon" data-do="folder" title="Nuova cartella"><i data-icon="plus"></i></button></div><select id="scope" aria-label="Filtra conversazioni"></select><div id="recents"></div></div>
   <div class="sideFoot"><button data-do="data"><i data-icon="drive"></i>Archivio e backup</button>
@@ -32,22 +35,37 @@
 <header>
   <button class="icon" data-do="toggle" aria-label="Mostra o nascondi menu" title="Menu"><i data-icon="panel"></i></button>
   <div class="crumb"><button data-do="home">Area di lavoro</button><i data-icon="right"></i><strong id="current">Modelli</strong></div>
-  <div class="spacer"></div><button class="icon" id="running" data-do="queue" title="Coda richieste" hidden></button><button class="icon" data-do="palette" title="Comandi · Ctrl P"><i data-icon="search"></i></button><button class="icon" data-do="lock" title="Blocca archivio"><i data-icon="shield"></i></button><button id="status" data-do="status">Connessione…</button>
+  <div class="spacer"></div><button class="icon" id="running" data-do="queue" title="Coda richieste" hidden></button><button class="quick-open" data-do="palette" title="Comandi · Ctrl P" aria-label="Cerca comandi, chat e modelli"><i data-icon="search"></i><span>Comandi</span><kbd>Ctrl P</kbd></button><button class="icon" data-do="lock" title="Blocca archivio"><i data-icon="shield"></i></button><button id="status" data-do="status">Connessione…</button>
   <button class="icon" id="refresh" data-do="refresh" title="Aggiorna modelli" aria-label="Aggiorna modelli"><i data-icon="refresh"></i></button>
 </header>
 <section id="library">
-  <div id="banner"><canvas aria-hidden="true"></canvas><div class="intro"><h1 id="heading">Libreria modelli</h1><div id="stats"></div></div></div>
-  <div id="notice" hidden></div>
+  <div id="banner"><canvas id="landscape" aria-hidden="true"></canvas><div class="intro"><h1 id="heading">Libreria modelli</h1><div id="stats"></div></div></div>
+  <div id="notice" role="status" hidden></div>
   <div class="tools">
     <label class="search"><i data-icon="search"></i><input id="query" type="search" autocomplete="off" placeholder="Cerca modello o attività…" aria-label="Cerca modello o attività"><kbd>/</kbd></label>
-    <div id="filters"></div>
+    <div id="filters" role="group" aria-label="Stato installazione"></div>
+    <label class="sort-box" title="Ordina modelli"><i data-icon="sort"></i>
+      <select id="sort" aria-label="Ordina modelli">
+        <option value="default">Ordina</option><option value="recent">Ultimo uso</option>
+        <option value="name">Nome A–Z</option><option value="small">Più piccoli</option><option value="large">Più grandi</option>
+      </select>
+    </label>
     <button class="icon square" data-do="view" id="view" title="Vista elenco" aria-label="Vista elenco"></button>
+  </div>
+  <div class="facet-row">
+    <div id="activities" role="group" aria-label="Filtra per attività"></div>
+    <label class="sort-box activity-picker"><i data-icon="sliders"></i>
+      <select id="activitySelect" aria-label="Filtra per attività"></select>
+    </label>
+    <div class="matched"><span id="resultsCount" role="status"></span>
+      <button id="clearFilters" data-do="clearFilters" hidden>Azzera</button>
+    </div>
   </div>
   <div id="grid"></div>
 </section>
 <section id="developer" hidden></section><dialog id="dw-review" class="wide"></dialog>
 <div id="split" hidden><section id="chat"></section><section id="panel" hidden></section></div>
 </main>
-<dialog id="modal"></dialog><div id="alert" hidden></div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog><div id="alert" hidden></div>
 <div id="toast" role="status" hidden></div>
 </body></html>

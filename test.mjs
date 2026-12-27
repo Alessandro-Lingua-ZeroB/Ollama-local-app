@@ -48,7 +48,7 @@ try{
   const base='http://127.0.0.1:'+await listen(web);
   const post=(body,path='/ask',extra={})=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json','X-LamaDesk':'1',...extra},body:JSON.stringify(body)});
   assert.equal((await post({model:'qwen3.5:4b'},'/install')).status,403);
-  for(const path of ['/','/render.js','/extra.css','/manifest.webmanifest','/sw.js','/art.js','/app.js','/style.css','/lama.svg']) assert.equal((await fetch(base+path)).status,200);
+  for(const path of ['/','/render.js','/guide.js','/studio.css','/extra.css','/manifest.webmanifest','/sw.js','/art.js','/app.js','/style.css','/lama.svg']) assert.equal((await fetch(base+path)).status,200);
   const status=async()=>await (await fetch(base+'/status')).json();
   const result=await status();console.log(result);
   assert.ok(result.models.some(m=>m.name==='qwen3.5:4b'));

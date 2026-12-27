@@ -1,5 +1,13 @@
 # LamaDesk · Studio locale
 
+## Navigazione rapida
+
+- **Libreria** · Cerca anche con più parole, per esempio `qwen immagini`. Premi un’attività per filtrare e ripremila per rimuoverla. Combina il filtro con Installati o Da installare. Ordina per nome, dimensione o ultimo utilizzo. Quest’ultimo considera la data di modifica delle chat salvate che usano il modello, esclusi cestino e chat private. La freccia in chat riporta alla stessa selezione. **Azzera** cancella ricerca e filtri.
+- **Ctrl+P** · Cerca azioni, titoli di conversazioni e modelli locali. Spostati con le frecce e premi Invio. Il pulsante accanto a Nuova chat avvia una conversazione privata. I modelli di chat installati hanno un collegamento ad Arena nel proprio profilo.
+- **Chat** · Il pulsante di invio si attiva quando il messaggio è pronto. In caso di allegato incompatibile puoi cambiare modello conservando testo e file. Con `/` scegli un comando usando le frecce e inseriscilo con Tab o Invio. Esc chiude il menu. L’anello accanto al contatore stima il contesto testuale. Per tornare in fondo, usa **Ultimo messaggio**.
+- **Workspace Dev** · Le ultime cinque cartelle aperte vengono ricordate nell’archivio locale, con nome, percorso e ultimo ramo rilevato all’apertura. La × accanto alla cartella la rimuove dai recenti, mantenendo file e conversazioni. Le schede dell’editor conservano posizione e selezione durante la sessione. Prima di chiudere una bozza, verificala o scartala. Con una repo aperta, Ctrl+P attiva il filtro file e Invio apre il primo risultato. Ctrl+Maiusc+P apre i comandi generali. In una finestra stretta passa tra Esplora, Editor e Assistente.
+- Esegui `node test-guide.mjs` per verificare filtri, compatibilità e lista dei recenti.
+
 ## Workspace Dev
 
 Apri **Workspace Dev** dal menu laterale. Usa **Sfoglia** o incolla il percorso assoluto della cartella che contiene .git, poi premi **Apri progetto**. L'app richiede Git per Windows e una copia locale della repo. Non esegue clone, fetch, commit o push. Se una vecchia istanza è attiva, chiudila con Ctrl+C prima di riaprire Avvia.cmd.

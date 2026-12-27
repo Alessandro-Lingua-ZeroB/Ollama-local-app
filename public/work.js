@@ -1,3 +1,4 @@
+import {keepRecent} from './guide.js';
 import {esc,compare,format} from './render.js';
 const $=s=>document.querySelector(s),id=n=>$('#dw-'+n);
 const button=(act,label,value='',cls='')=>'<button type="button" class="dw-btn '+cls+'" data-w="'+act+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
@@ -27,6 +28,54 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
   let r,db,active='',view='File',filter='',out='',log='',model='',mode='ask',question='',running=null,job=null,pending=null;
   let cache=new Map(),dirty=new Set(),pins=new Set(),vectors=[],proposal=[],gitDiff=[],hits=[],deps=[],versions=[];
   const root=()=>$('#developer');
+  let recent=[],recentReady=null,recentWrites=Promise.resolve(),pane='files',tabs=[];
+  const positions=new Map(),expanded=new Set();
+  let treeTop=0;
+  function loadRecent(){
+    if(!recentReady)recentReady=desk('read',{id:'prefs:recentRepos'}).then(({item})=>{
+      recent=Array.isArray(item?.repos)?item.repos.filter(x=>typeof x?.root==='string'&&x.root).slice(0,5):[];
+    }).catch(e=>{recentReady=null;throw e});
+    return recentReady;
+  }
+  function saveRecent(list){
+    const value={id:'recentRepos',repos:list};
+    const write=recentWrites.then(()=>desk('save',{id:'prefs:recentRepos',value}));
+    recentWrites=write.catch(()=>{});
+    return write.then(()=>{recent=list;showRecent()});
+  }
+  function showRecent(){
+    const el=id('recent');
+    if(!el||r)return;
+    el.innerHTML=recent.length?'<h3>Repository recenti</h3>'+recent.map((repo,i)=>
+      '<div class="dw-recent-row"><button type="button" class="dw-resume" data-w="resume" data-value="'+i+'" title="'+esc(repo.root)+'">'+
+      '<span><strong>'+esc(repo.name)+'</strong><small>'+esc(repo.root)+'</small></span><span class="dw-branch">'+esc(repo.branch)+'</span></button>'+
+      '<button class="dw-remove" type="button" data-w="forget" data-value="'+i+'" title="Rimuovi dai recenti" aria-label="Rimuovi '+esc(repo.name)+' dai recenti">×</button></div>').join(''):'';
+  }
+  function rememberPosition(){
+    const ed=id('editor');
+    if(ed?.dataset.file&&tabs.includes(ed.dataset.file)){
+      const old=positions.get(ed.dataset.file),visible=ed.offsetWidth!==0;
+      positions.set(ed.dataset.file,{start:ed.selectionStart,end:ed.selectionEnd,
+        top:visible?ed.scrollTop:old?.top||0,left:visible?ed.scrollLeft:old?.left||0});
+    }
+    const folders=id('folders');
+    if(folders?.offsetWidth)treeTop=folders.scrollTop;
+  }
+  function focusFilter(){
+    if(!r||running||!id('filter'))return false;
+    rememberPosition();
+    pane='files';root().dataset.pane=pane;
+    id('filter').focus();id('filter').select();
+    return true;
+  }
+  function showTabs(){
+    return '<div class="dw-tabs" role="group" aria-label="File aperti">'+tabs.map(file=>{
+      const label=tabs.some(x=>x!==file&&fileTitle(x)===fileTitle(file))?file:fileTitle(file);
+      return '<div title="'+esc(file)+'" class="dw-tab '+(file===active?'dw-selected':'')+'">'+
+        '<button type="button" data-w="open" data-value="'+esc(file)+'">'+(dirty.has(file)?'● ':'')+esc(label)+'</button>'+
+        '<button type="button" class="dw-remove" data-w="closeTab" data-value="'+esc(file)+'" aria-label="Chiudi '+esc(file)+'">×</button></div>';
+    }).join('')+'</div>';
+  }
   const work=async(op,data={},signal)=>(await api('/work',{id:r?.id,op,...data},signal)).json();
   const installed=()=>models().filter(m=>m.installed&&!['complete','embed','ocr','translate'].includes(m.mode));
   const hasEmbed=()=>models().some(m=>m.installed&&m.id===embed);
@@ -50,18 +99,28 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
   function landing(){
     root().innerHTML='<div class="dw-welcome"><div class="dw-symbol">&lt;/&gt;</div><small>SVILUPPO LOCALE</small><h1>Apri una repository</h1>'+info('Lavora sui tuoi sorgenti con un modello locale. Ogni modifica passa da un confronto prima della scrittura.')+
     '<form id="dw-start"><label for="dw-root">Cartella Git sul PC</label><div class="dw-row"><input required id="dw-root" placeholder="C:\\Progetti\\mia-app" autocomplete="off"><button type="button" class="dw-btn" id="dw-pick" data-w="pick">Sfoglia…</button><button id="dw-submit" class="primary">Apri progetto</button></div></form>'+
-    '<div class="dw-features"><div><strong>01 · Esplora</strong>'+info('File, dipendenze e modifiche Git.')+'</div><div><strong>02 · Progetta</strong>'+info('Chat, piano e modifiche su più file.')+'</div><div><strong>03 · Verifica</strong>'+info('Diff, test e ripristino delle versioni.')+'</div></div>'+
+    '<section id="dw-recent"></section><div class="dw-features"><div><strong>01 · Esplora</strong>'+info('File, dipendenze e modifiche Git.')+'</div><div><strong>02 · Progetta</strong>'+info('Chat, piano e modifiche su più file.')+'</div><div><strong>03 · Verifica</strong>'+info('Diff, test e ripristino delle versioni.')+'</div></div>'+
     info('Usa solo repo affidabili. Le conversazioni e la cronologia delle scritture vengono salvate in SQLite e nei backup. Le esclusioni automatiche possono non riconoscere ogni segreto.')+'<p id="dw-status" role="status"></p></div>';
+    loadRecent().then(showRecent).catch(report);
     id('start').onsubmit=async e=>{
       e.preventDefault();if(running)return;
       id('status').textContent='Lettura della repo…';
       running=new AbortController();
+      id('submit').disabled=id('pick').disabled=true;
+      id('root').readOnly=true;
       try{
         const data=await work('open',{root:id('root').value.trim().replace(/^"|"$/g,'')},running.signal);
         const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data.root)))).map(x=>x.toString(16).padStart(2,'0')).join('');
         db=(await desk('read',{id:'workspace:'+key})).item||{id:key,messages:[],instructions:''};
         r=data;model=installed().find(m=>m.id===db.model)?.id||installed().find(m=>m.id==='qwen3.5:4b')?.id||installed()[0]?.id||'';
-      }catch(e){report(e)}finally{running=null;if(r)paint()}
+        pane='files';
+        try{await loadRecent();await saveRecent(keepRecent(recent,r))}
+        catch(e){toast('Repo aperta. Lista recenti non salvata. '+e.message)}
+      }catch(e){report(e)}finally{
+        running=null;
+        if(r)paint();
+        else{id('submit').disabled=id('pick').disabled=false;id('root').readOnly=false}
+      }
     }
   }
   const nav=['File','Cerca','Git','Dipendenze','Test','Versioni','IDE'];
@@ -69,17 +128,28 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     if(!r)return;
     if(!installed().some(m=>m.id===model))model=installed().find(m=>m.id==='qwen3.5:4b')?.id||installed()[0]?.id||'';
     const focus=document.activeElement?.id;
-    const old=id('editor')?.dataset.file===active?id('editor'):null,start=old?.selectionStart,end=old?.selectionEnd,top=old?.scrollTop;
+    const navLeft=root().querySelector('.dw-nav')?.scrollLeft||0;
+    rememberPosition();
+    if(active&&!tabs.includes(active))tabs.push(active);
+    root().dataset.pane=pane;
     const locked=!!running;
     root().innerHTML='<div class="dw-toolbar"><strong title="'+esc(r.root)+'">'+esc(r.name)+'</strong><span class="dw-branch">⑂ '+esc(r.branch)+'</span><span class="dw-count">'+r.files.length+' file'+(r.limited?' · elenco parziale':'')+'</span><div class="spacer"></div>'+
     button('refresh','Aggiorna')+button('changes','Modifiche · '+dirty.size,'',dirty.size?'dw-hot':'')+button('exit','Chiudi repo')+'</div>'+
     '<nav class="dw-nav">'+nav.map(n=>button('view',n+(n==='Git'?' · '+r.changes.length:''),n,n===view?'dw-on':'')).join('')+'</nav>'+
+    '<div class="dw-panes">'+[['files','Esplora'],['editor','Editor'],['chat','Assistente']].map(([key,title])=>button('pane',title,key)).join('')+'</div>'+
     '<div class="dw-layout"><div id="dw-tree"></div><div id="dw-main"></div><div id="dw-ai"></div></div><div class="dw-state"><span id="dw-status" role="status">'+esc(out||'Solo locale · nessuna scrittura automatica')+'</span>'+(locked?button('stop','Interrompi'):'')+'</div>';
     showTree();main();assistant();
-    if(old&&id('editor')){
-      id('editor').setSelectionRange(start,end);id('editor').scrollTop=top;
-      if(focus==='dw-editor')id('editor').focus()
+    id('folders').scrollTop=treeTop;
+    root().querySelector('.dw-nav').scrollLeft=navLeft;
+    const pos=positions.get(active);
+    if(pos&&id('editor')){
+      const ed=id('editor');
+      ed.setSelectionRange(pos.start,pos.end);ed.scrollTop=pos.top;ed.scrollLeft=pos.left;
+      id('lines').scrollTop=pos.top;ed.onselect();
+      if(focus==='dw-editor')ed.focus();
     }
+    const selected=root().querySelector('.dw-selected');
+    if(selected?.offsetWidth)selected.parentElement.scrollLeft=selected.offsetLeft-16;
     if(locked)for(const b of root().querySelectorAll('button[data-w]:not([data-w=stop]),input,select,textarea'))b.disabled=true
   }
   function tree(list){
@@ -92,28 +162,50 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
       }
       node.files.push(f)
     }
-    const row=(node,p='')=>[...node.folders].map(([n,sub])=>'<details '+(filter||active.startsWith(p+n+'/')?'open':'')+'><summary>'+esc(n)+'</summary>'+row(sub,p+n+'/')+'</details>').join('')+node.files.map(f=>'<div class="dw-path '+(active===f?'dw-current':'')+'" title="'+esc(f)+'">'+button('open',(dirty.has(f)?'● ':'')+fileTitle(f),f)+button('pin',pins.has(f)?'✓':'+',f,pins.has(f)?'dw-on':'')+'</div>').join('');
+    const row=(node,p='')=>[...node.folders].map(([n,sub])=>{
+      const folder=p+n+'/',open=filter||expanded.has(folder)||active.startsWith(folder);
+      return '<details data-folder="'+esc(folder)+'"'+(open?' open':'')+'><summary>'+esc(n)+'</summary>'+row(sub,folder)+'</details>';
+    }).join('')+node.files.map(f=>'<div class="dw-path '+(active===f?'dw-current':'')+'" title="'+esc(f)+'">'+button('open',(dirty.has(f)?'● ':'')+fileTitle(f),f)+button('pin',pins.has(f)?'✓':'+',f,pins.has(f)?'dw-on':'')+'</div>').join('');
     return row(base)
   }
   function showTree(){
-    id('tree').innerHTML='<div class="dw-row"><input id="dw-filter" placeholder="Filtra file…" aria-label="Filtra file" value="'+esc(filter)+'">'+button('new','+ File')+'</div><div id="dw-folders"></div>';
+    id('tree').innerHTML='<div class="dw-row"><input id="dw-filter" placeholder="Filtra file…" title="Ctrl P per filtrare, Invio per aprire il primo file" aria-label="Filtra file" value="'+esc(filter)+'">'+button('new','+ File')+'</div><div id="dw-folders"></div>';
     const fill=()=>{
       const list=[...new Set([...r.files,...dirty])].filter(x=>x.toLowerCase().includes(filter.toLowerCase()));
       id('folders').innerHTML=tree(list.slice(0,1250))+(list.length>1250?info('Primi 1.250 file. Filtra per vedere gli altri.'):'')||info('Nessun file con questo nome.')
     };
-    id('filter').oninput=e=>{filter=e.target.value;fill()};fill()
+    id('folders').addEventListener('toggle',({target})=>{
+      const folder=target.dataset.folder;
+      if(!filter&&folder){
+        if(target.open)expanded.add(folder);else expanded.delete(folder);
+      }
+    },true);
+    id('filter').oninput=e=>{filter=e.target.value;fill();id('folders').scrollTop=0};fill();
+    id('filter').onkeydown=e=>{
+      if(e.isComposing)return;
+      if(e.key==='Escape'){filter=e.target.value='';fill()}
+      if(e.key==='Enter'){e.preventDefault();id('folders').querySelector('[data-w=open]')?.click()}
+    };
   }
   function main(){
     const el=id('main'),f=cache.get(active);
     if(view==='File'){
       if(!f){el.innerHTML='<div class="dw-empty"><strong>Seleziona un file</strong>'+info('Aprilo dall’albero o cerca un simbolo nel progetto. Usa + accanto al nome per aggiungere altri file al contesto della chat.')+button('view','Esplora modifiche Git','Git')+'</div>';return}
-      el.innerHTML='<div class="dw-row dw-filebar"><strong title="'+esc(active)+'">'+esc(active)+'</strong>'+button('editDiff','Diff')+button('discard','Scarta bozza')+'</div><div class="dw-code"><pre id="dw-lines"></pre><textarea id="dw-editor" aria-label="Editor sorgente" spellcheck="false" wrap="off"></textarea></div><small id="dw-cursor"></small>';
-      const ed=id('editor');ed.value=f.text;ed.dataset.file=active;
-      const lines=()=>id('lines').textContent=ed.value.split('\n').map((_,i)=>i+1).join('\n');
-      const cursor=()=>id('cursor').textContent='Riga '+ed.value.slice(0,ed.selectionStart).split('\n').length+' · '+(ed.selectionEnd-ed.selectionStart)+' caratteri selezionati · Ctrl+S apre il diff';
+      el.innerHTML=showTabs()+'<div class="dw-row dw-filebar"><strong title="'+esc(active)+'">'+esc(active)+'</strong>'+button('editDiff','Diff')+button('discard',dirty.has(active)?'Scarta bozza':'Chiudi')+'</div><div class="dw-code"><pre id="dw-lines"></pre><textarea id="dw-editor" aria-label="Editor sorgente" spellcheck="false" wrap="off"></textarea></div><small id="dw-cursor"></small>';
+      const ed=id('editor'),gutter=id('lines'),counter=id('cursor');
+      ed.value=f.text;ed.dataset.file=active;ed.setSelectionRange(0,0);
+      const lines=()=>gutter.textContent=ed.value.split('\n').map((_,i)=>i+1).join('\n');
+      const cursor=()=>counter.textContent='Riga '+ed.value.slice(0,ed.selectionStart).split('\n').length+' · '+(ed.selectionEnd-ed.selectionStart)+' caratteri selezionati · Ctrl+S apre il diff';
       lines();cursor();ed.onselect=ed.onclick=ed.onkeyup=cursor;
-      ed.oninput=()=>{f.text=ed.value;dirty.add(active);lines();cursor();root().querySelector('[data-w=changes]').textContent='Modifiche · '+dirty.size;id('status').textContent='Bozza in memoria · Ctrl+S per verificare'};
-      ed.onscroll=()=>id('lines').scrollTop=ed.scrollTop;
+      ed.oninput=()=>{f.text=ed.value;
+        if(!dirty.has(active)){
+          dirty.add(active);
+          const tab=root().querySelector('.dw-selected [data-w=open]');
+          if(tab)tab.textContent='● '+tab.textContent;
+          root().querySelector('[data-w=discard]').textContent='Scarta bozza';
+        }
+        lines();cursor();root().querySelector('[data-w=changes]').textContent='Modifiche · '+dirty.size;id('status').textContent='Bozza in memoria · Ctrl+S per verificare'};
+      ed.onscroll=()=>gutter.scrollTop=ed.scrollTop;
       ed.onkeydown=e=>{
         if(e.key==='Tab'){e.preventDefault();ed.setRangeText('  ',ed.selectionStart,ed.selectionEnd,'end');ed.oninput()}
         if(e.ctrlKey&&e.key.toLowerCase()==='s'){e.preventDefault();run('editDiff').catch(report)}
@@ -139,7 +231,7 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
   function assistant(){
     const el=id('ai');
     el.innerHTML='<div class="dw-row"><strong>Assistente</strong><select id="dw-model" aria-label="Modello">'+(installed().map(m=>option(m.id,m.name,m.id===model)).join('')||option('','Ollama offline'))+'</select></div>'+
-      '<div class="dw-row">'+button('rules','Istruzioni')+button('clear','Svuota chat')+'</div><div class="dw-context">'+[...new Set([active,...pins].filter(Boolean))].map(f=>button('pin',(active===f?'● ':'× ')+fileTitle(f),f)).join('')+'</div>'+
+      '<div class="dw-row">'+button('rules','Istruzioni')+button('clear','Svuota chat')+'</div><div class="dw-context">'+[...new Set([active,...pins].filter(Boolean))].map(f=>active===f?'<span class="dw-active-file" title="File aperto incluso automaticamente">'+esc(fileTitle(f))+'</span>':button('pin','× '+fileTitle(f),f)).join('')+'</div>'+
       '<div id="dw-talk">'+(db.messages.map(m=>'<div class="dw-message '+(m.role==='user'?'dw-user':'')+'">'+(m.role==='assistant'?format(m.content).replace(/<button data-do="editcode">Canvas<\/button>/g,''):esc(m.content))+'<small>'+esc(m.refs?.join(' · ')||'')+'</small></div>').join('')||info('Apri un file, seleziona un metodo o aggiungi file con +. Puoi chiedere un piano e poi scegliere Modifica.'))+'<div id="dw-stream"></div></div>'+
       (proposal.length?'<div class="dw-row">'+button('proposed','Rivedi proposta · '+proposal.length,'','dw-hot')+button('noProposal','Scarta')+'</div>':'')+
       '<select id="dw-mode" aria-label="Attività">'+Object.entries(promptModes).map(([k,v])=>option(k,v,k===mode)).join('')+'</select><textarea id="dw-question" rows="3" placeholder="Chiedi qualcosa sulla repo…"></textarea>'+button('ask','Invia  ↵','','dw-hot');
@@ -263,6 +355,12 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     if(active&&!dirty.has(active)){
       if(r.files.includes(active))cache.set(active,await work('file',{file:active}));else active=''
     }
+    tabs=tabs.filter(f=>r.files.includes(f)||dirty.has(f));
+    if(!active&&tabs.length&&view==='File'){
+      const next=tabs.at(-1);
+      const doc=cache.get(next)||await work('file',{file:next});
+      cache.set(next,doc);active=next;
+    }
     hits=[];gitDiff=[];vectors=[];deps=[];versions=[];
     if(view==='Versioni')versions=await work('history');
     if(view==='Dipendenze')deps=await work('deps')
@@ -273,6 +371,41 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     if(a==='stop'){running?.abort();job?.ac.abort();return}
     if(running)return;
     const selection=id('editor')?.value.slice(id('editor').selectionStart,id('editor').selectionEnd);
+    if(a==='resume'&&!r&&recent[+v]){
+      id('root').value=recent[+v].root;
+      return id('start').requestSubmit();
+    }
+    if(a==='forget'&&!r&&recent[+v]){
+      running=new AbortController();
+      try{await saveRecent(recent.filter((_,i)=>i!==+v));status('Rimossa dai recenti. File e chat sono invariati.')}
+      finally{running=null}
+      return;
+    }
+    if(a==='pane'){
+      rememberPosition();
+      pane=v;root().dataset.pane=pane;
+      if(pane==='chat')id('talk').scrollTop=id('talk').scrollHeight;
+      if(pane==='files')id('folders').scrollTop=treeTop;
+      if(pane==='editor'&&id('editor')&&positions.has(active)){
+        const {top,left}=positions.get(active);
+        id('editor').scrollTop=top;id('editor').scrollLeft=left;
+        id('lines').scrollTop=top;
+      }
+      return;
+    }
+    if(a==='closeTab'){
+      if(dirty.has(v))return toast('Verifica la bozza con Modifiche o scartala prima di chiudere.');
+      const remaining=tabs.filter(f=>f!==v);
+      if(v===active){
+        const index=tabs.indexOf(v),next=remaining[index]||remaining.at(-1);
+        if(next&&!cache.has(next))await run('open',next);
+        active=next&&cache.has(next)?next:'';
+      }
+      tabs=remaining;cache.delete(v);positions.delete(v);
+      paint();
+      if(active)id('editor')?.focus({preventScroll:true});
+      return;
+    }
     if(a==='pick'){
       const picker=id('pick'),field=id('root'),submit=id('submit');
       const controller=running=new AbortController();
@@ -297,12 +430,17 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     }
     if(a==='exit'){
       if(saving()&&!confirm('Chiudere e scartare bozze e proposte non applicate?'))return;
-      await work('close');r=db=null;cache.clear();dirty.clear();pins.clear();vectors=[];hits=[];gitDiff=[];deps=[];versions=[];proposal=[];pending=null;active=out=log=filterQuery=filter=question='';view='File';mode='ask';return landing()
+      running=new AbortController();
+      try{await work('close',{},running.signal)}finally{running=null}
+      r=db=null;tabs=[];positions.clear();expanded.clear();treeTop=0;
+      cache.clear();dirty.clear();pins.clear();
+      vectors=[];hits=[];gitDiff=[];deps=[];versions=[];proposal=[];pending=null;
+      active=out=log=filterQuery=filter=question='';view='File';mode='ask';return landing()
     }
     if(a==='new'){
       const file=prompt('Percorso relativo del nuovo file, per esempio src/app.js');if(!file)return;
       if(r.files.includes(file)||cache.has(file))throw Error('Il file è già presente.');
-      cache.set(file,{file,hash:null,text:''});dirty.add(file);active=file;view='File';return paint()
+      cache.set(file,{file,hash:null,text:''});dirty.add(file);active=file;view='File';pane='editor';paint();id('editor').focus();return
     }
     if(a==='rules'){
       const text=prompt('Istruzioni della repo. Esempio: Java 8, Oracle, SmartClient. Nessuna nuova dipendenza.',db.instructions);
@@ -312,9 +450,18 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
       if(confirm('Cancellare la chat della repo? I backup già creati restano invariati.')){db.messages=[];await save();paint()}return
     }
     if(a==='discard'){
-      if(dirty.has(active)&&!confirm('Scartare questa bozza?'))return;
-      dirty.delete(active);cache.delete(active);if(!r.files.includes(active))pins.delete(active);
-      active='';return paint()
+      const file=active;
+      if(dirty.has(file)&&!confirm('Scartare questa bozza?'))return;
+      if(dirty.has(file)&&r.files.includes(file)){
+        running=new AbortController();paint();
+        try{
+          const original=await work('file',{file},running.signal);
+          cache.set(file,original);dirty.delete(file);
+        }finally{running=null;paint()}
+        return;
+      }
+      dirty.delete(file);if(!r.files.includes(file))pins.delete(file);
+      return run('closeTab',file)
     }
     if(a==='noProposal'){proposal=[];return paint()}
     if(a==='vscode'){
@@ -334,10 +481,10 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
           const file=a==='hit'?hits[+v].file:v;
           if(a==='hit')jump=hits[+v].line;
           if(!dirty.has(file))cache.set(file,await work('file',{file},signal));
-          active=file;view='File';break
+          active=file;view='File';pane='editor';break
         }
         case 'pin':{
-          if(v===active){active='';pins.delete(v);break}
+          if(v===active&&pins.has(v)){pins.delete(v);break}
           if(pins.has(v))pins.delete(v);
           else{if(pins.size>=6)throw Error('Massimo 6 file aggiuntivi.');if(!dirty.has(v))await work('file',{file:v},signal);pins.add(v)}
           break
@@ -348,7 +495,7 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
           if(v==='Versioni')versions=await work('history',{},signal);
           if(v==='Git'){Object.assign(r,await work('refresh',{},signal));gitDiff=[];mode='review'}
           else if(mode==='review')mode='ask';
-          view=v;break;
+          view=v;pane='editor';break;
         case 'git':gitDiff=[await work('diff',{file:v},signal)];break;
         case 'search':if(!filterQuery.trim())throw Error('Inserisci un termine di ricerca.');hits=await scan(filterQuery,signal);if(!hits.length)status('Nessun risultato.');break;
         case 'index':if(confirm('Indicizzare fino a 4.096 frammenti con il modello locale? Può richiedere diversi minuti.'))await scan('',signal,true);break;
@@ -390,12 +537,12 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
       running=job=null;paint();
       if(jump&&id('editor')){
         const ed=id('editor'),pos=ed.value.split('\n').slice(0,jump-1).join('\n').length+(jump>1?1:0);
-        ed.focus();ed.setSelectionRange(pos,pos);ed.scrollTop=Math.max(0,(jump-3)*21)
-      }
+        ed.focus();ed.setSelectionRange(pos,pos);ed.scrollTop=Math.max(0,(jump-3)*21);ed.onselect()
+      }else if(a==='open'&&active===v)id('editor')?.focus({preventScroll:true});
     }
   }
   window.addEventListener('beforeunload',e=>{if(saving()||running){e.preventDefault();e.returnValue=true}});
-  return {show,saved:()=>writes,hasDraft:()=>!!saving()||!!running}
+  return {show,focusFilter,saved:()=>Promise.all([writes,recentWrites]),hasDraft:()=>!!saving()||!!running}
 }
 function briefDiff(a,b){
   const before=a.replaceAll('\r\n','\n').split('\n'),after=b.replaceAll('\r\n','\n').split('\n');

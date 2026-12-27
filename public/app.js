@@ -1,9 +1,22 @@
+import {activities,specialized as solo,matchesWords,selectModels,draftIssue,alternatives} from './guide.js';
 import {developer} from './work.js';
 import {landscape} from './art.js';
 import {format,highlight,compare,diagrams} from './render.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+  code:'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18',
+  folder:'M2.5 6q0-2 2-2H10l2.5 3h7q2 0 2 2v9q0 2-2 2h-15q-2 0-2-2Z',
+  spark:'M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6',
+  arena:'M4 3h16v16H4zM12 3v16m-5 3h10M7 8v5m10-3v5',
+  sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0m7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  sort:'M6 4v16m-4-4 4 4 4-4M11 5h10m-10 5h7m-7 5h4',
+  private:'m3 3 18 18M9 5.5a11 11 0 0 1 13 6.5 15 15 0 0 1-3 4m-3 2A11 11 0 0 1 2 12q2-4 4-5m3 2a4 4 0 0 0 6 6',
+  vision:'M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1ZM3 17l6-6 5 5 3-3 4 4M17 8a1.5 1.5 0 1 0-3 0 1.5 1.5 0 1 0 3 0',
+  audio:'M3 10v4m4-8v12m5-15v18m5-13v8m4-6v4',
+  translate:'M2 5h12M7 2v3m5 0Q11 13 3 17M5 9q2 4 6 6m1 6 5-13 5 13m-8-4h6',
+  swap:'M3 7h17l-4-4M21 17H4l4 4',
+  more:'M5 12h.2M12 12h.2M19 12h.2',
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   list:'M8 6h13M8 12h13M8 18h13M3 6h.7M3 12h.7M3 18h.7',
   star:'m12 2.6 3.05 6.14 6.8.99-4.93 4.8 1.17 6.77L12 18.1l-6.09 3.2 1.17-6.77-4.93-4.8 6.8-.99Z',
@@ -50,6 +63,7 @@ const catalog=[
 
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem('lama-'+k))??f}catch{return f}};
 const save=(k,v)=>{try{localStorage.setItem('lama-'+k,JSON.stringify(v))}catch{}};
+let activity='',order=read('order','default');
 let cfg,token='',protectedDB=false,features={},favorites=new Set(),current=null,page='home',filter='all',list=read('list',false),timer,refreshing=false,online=false,models=[],version='',activeJob=null,queue=[],rec={},sessionFiles=new Map(),sessionChats=[],jobs=[],nextJob=0;
 const uid=()=>crypto.randomUUID();
 const headers=()=>({'X-Session':token,'X-LamaDesk':'1','Content-Type':'application/json'});
@@ -99,7 +113,7 @@ const action=(doit,ico,title,id='')=>'<button class="icon" aria-label="'+esc(tit
 function toast(t){clearTimeout(timer);const tip=$('#toast');($('#modal').open?$('#modal'):document.body).append(tip);tip.textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3200)}
 function dialog(title,content,wide=false){
   $('#modal').className=wide?'wide':'';
-  const el=$('#modal');if(el.contains($('#toast')))document.body.append($('#toast'));el.innerHTML='<div class="row"><h2>'+esc(title)+'</h2>'+action('close','x','Chiudi')+'</div>'+content;
+  const el=$('#modal');if(el.contains($('#toast')))document.body.append($('#toast'));el.innerHTML='<div class="row"><h2 id="modalTitle">'+esc(title)+'</h2>'+action('close','x','Chiudi')+'</div>'+content;
   if(!el.open)el.showModal();el.scrollTop=0;
 }
 async function copy(t){
@@ -133,6 +147,39 @@ async function refresh(manual=false){
   renderLibrary();
   if(current)hint();translateUI();
 }
+const activityIcons={code:'code',vision:'vision',audio:'audio',thinking:'spark',translate:'translate',ocr:'list',embed:'search',chat:'chat'};
+function resetLibrary(){
+  filter='all';activity='';$('#query').value='';
+}
+// Status refreshes should leave keyboard focus and the selected activity intact.
+function updateMarkup(node,html){
+  if(node._html===html)return;
+  const focused=node.contains(document.activeElement)?document.activeElement?.dataset:null;
+  node.innerHTML=html;node._html=html;
+  if(focused){
+    const same=b=>['do','id','filter'].every(key=>b.dataset[key]===focused[key]);
+    [...node.querySelectorAll('button')].find(same)?.focus({preventScroll:true});
+  }
+}
+function card(m){
+  const id=esc(m.id),fav=favorites.has(m.id);
+  const title=m.mode==='embed'?'Cerca':m.mode==='complete'?'Completa':'Apri chat';
+  const launch=m.installed
+    ?'<button class="start" data-do="start" data-id="'+id+'">'+title+icon('arrow')+'</button>'
+    :online?'<button class="pull" data-do="copy" data-id="'+id+'" title="Copia ollama pull '+id+'">'+icon('copy')+'Copia comando</button>'
+    :'<button data-do="info" data-id="'+id+'">Dettagli '+icon('right')+'</button>';
+  const badge=m.ram?'<button class="loaded-chip" data-do="unload" data-id="'+id+'" title="Libera '+fmt(m.ram/1e9)+' dalla memoria" aria-label="Libera memoria per '+id+'">'+icon('cpu')+engine(m)+'</button>':'';
+  const tools=m.installed?action('info','settings','Profilo e dettagli',m.id)
+    :online&&!cfg.metered?action('install','download','Scarica',m.id):'';
+  const status=m.installed?'<span class="local-state"><i></i>Installato</span>':online?'<span>Da installare</span>':'';
+  const tags=activities.filter(([key])=>['vision','thinking','audio'].includes(key)&&m.caps.includes(key));
+  const abilities=tags.map(([key,label])=>'<span class="ability" title="'+label+'">'+icon(activityIcons[key])+'<span>'+label+'</span></span>').join('');
+  return '<article class="card'+(m.installed?' installed':'')+'">'+
+    '<div class="cardhead">'+logo(m)+'<button class="identity" data-do="info" data-id="'+id+'"><strong>'+esc(m.name)+'</strong><span>'+esc(m.task)+'</span></button>'+
+    '<span class="'+(fav?'favorite':'')+'">'+action('star','star',fav?'Rimuovi dai preferiti':'Aggiungi ai preferiti',m.id)+'</span></div>'+
+    '<div class="card-body"><p>'+esc(m.desc)+'</p><div class="model-meta">'+(badge||status)+abilities+'</div></div>'+
+    '<footer><span class="weight">'+icon('drive')+fmt(m.size)+'</span>'+tools+launch+'</footer></article>';
+}
 function renderLibrary(){
   const count=fn=>models.filter(fn).length;
   $('#allCount').textContent=models.length;
@@ -140,28 +187,41 @@ function renderLibrary(){
   $('#ramCount').textContent=count(m=>m.ram);
   const title={work:'Workspace Dev',home:'Modelli',fav:'Preferiti',ram:'In memoria',chat:'Chat'}[page];
   $('#current').textContent=title;
+  const shortcut=page==='work'?'Ctrl Shift P':'Ctrl P';
+  $('.quick-open kbd').textContent=shortcut;
+  $('.quick-open').title='Comandi · '+shortcut;
   $('title').textContent=title+' · LamaDesk';
-  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+  document.querySelectorAll('[data-page]').forEach(b=>{
+    b.classList.toggle('active',b.dataset.page===page);
+    b.setAttribute('aria-current',b.dataset.page===page?'page':'false');
+  });
+  if(page==='chat'||page==='work'){translateUI();return}
   const subset=models.filter(m=>page==='fav'?favorites.has(m.id):page==='ram'?m.ram:true);
   const installed=subset.filter(m=>m.installed);
   $('#heading').textContent=page==='home'?'Libreria modelli':title;
   const stats=(key,label)=>'<span>'+icon(key)+label+'</span>';
   $('#stats').innerHTML=stats('box',subset.length+(subset.length===1?' modello':' modelli'))+(online?stats('ok',installed.length+(installed.length===1?' installato':' installati'))+stats('drive',fmt(installed.reduce((a,m)=>a+(page==='ram'?m.ram/1e9:m.size),0))+(page==='ram'?' in uso':' su disco')):'');
   $('#notice').hidden=online||refreshing;
-  $('#notice').innerHTML='Stato dei modelli non disponibile. <button data-do="status">Come collegare Ollama</button>';
-  $('#filters').innerHTML=online&&page!=='ram'?[['all','Tutti'],['installed','Installati'],['absent','Da installare']].map(([f,t])=>'<button class="'+(filter===f?'chosen':'')+'" data-filter="'+f+'">'+t+'</button>').join(''):'';
-  const btn=$('#view');btn.innerHTML=icon(list?'grid':'list');btn.title=list?'Vista a griglia':'Vista elenco';btn.setAttribute('aria-label',btn.title);
-  const term=$('#query').value.toLowerCase().trim();
-  const shown=subset.filter(m=>(!online||filter==='all'||(filter==='installed')===!!m.installed)&&[m.id,m.name,m.task,m.desc,m.brand].join(' ').toLowerCase().includes(term)).sort((a,b)=>Number(!!b.installed)-Number(!!a.installed));
+  $('#notice').innerHTML=icon('info')+'<span>Ollama è offline. Puoi consultare le chat salvate.</span><button data-do="status">Riconnetti</button>';
+  const withStatus=online&&page!=='ram';
+  updateMarkup($('#filters'),withStatus?[['all','Tutti'],['installed','Installati'],['absent','Da installare']].map(([f,t])=>'<button class="'+(filter===f?'chosen':'')+'" aria-pressed="'+(filter===f)+'" data-filter="'+f+'">'+t+'</button>').join(''):'');
+  updateMarkup($('#activities'),activities.map(([key,label])=>'<button data-do="activity" data-id="'+key+'" aria-pressed="'+(activity===key)+'">'+icon(activityIcons[key])+label+'</button>').join(''));
+  const activityMenu=$('#activitySelect');
+  if(!activityMenu.options?.length)activityMenu.innerHTML='<option value="">Tutte le attività</option>'+activities.map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('');
+  activityMenu.value=activity;
+  const view=$('#view');view.innerHTML=icon(list?'grid':'list');view.title=list?'Vista a griglia':'Vista elenco';view.setAttribute('aria-label',view.title);
+  $('#sort').value=order;
+  const term=$('#query').value.trim(),narrowed=!!(term||activity||withStatus&&filter!=='all');
+  const shown=selectModels(subset,{term,activity,filter:withStatus?filter:'all',order,chats:order==='recent'?chats():[]});
+  $('#resultsCount').textContent=shown.length+(shown.length===1?' risultato':' risultati');
+  $('#clearFilters').hidden=!narrowed;
   const grid=$('#grid');grid.className=list?'list':'';
-  grid.innerHTML=shown.map(m=>{
-    const fav=favorites.has(m.id),id=esc(m.id);
-    const button=m.installed?'<button class="start" data-do="start" data-id="'+id+'">'+(m.mode==='embed'?'Cerca':m.mode==='complete'?'Completa':'Apri chat')+icon('arrow')+'</button>':online?'<button class="pull" data-do="copy" data-id="'+id+'" title="Copia ollama pull '+id+'">'+icon('copy')+'Copia comando</button>':'<button data-do="info" data-id="'+id+'">Dettagli '+icon('right')+'</button>';
-    return '<article class="card'+(m.installed?' installed':'')+'"><div class="cardhead">'+logo(m)+'<button class="identity" data-do="info" data-id="'+id+'"><strong>'+esc(m.name)+'</strong><span>'+m.task+'</span></button><span class="'+(fav?'favorite':'')+'">'+action('star','star',fav?'Rimuovi dai preferiti':'Aggiungi ai preferiti',m.id)+'</span></div><p>'+esc(m.desc)+'</p><footer><span class="weight">'+icon('drive')+fmt(m.size)+'</span>'+(m.installed?action('info','settings','Profilo e dettagli',m.id):!cfg.metered?action('install','download','Scarica',m.id):'')+(m.ram?action('unload','cpu','Libera '+fmt(m.ram/1e9)+' dalla memoria',m.id):'')+button+'</footer></article>';
-  }).join('')||'<div class="empty">'+icon(page==='fav'?'star':page==='ram'?'cpu':'search')+'<h3>'+(term||filter!=='all'?'Nessun modello trovato':page==='fav'?'Nessun preferito':'Nessun modello in memoria')+'</h3><button data-do="home">Mostra tutti i modelli</button></div>';
+  const empty=narrowed?['search','Nessun modello trovato','Prova con un’altra attività o rimuovi i filtri.']:
+    page==='fav'?['star','Nessun preferito','Usa la stella su un modello per ritrovarlo qui.']:
+    ['cpu','Nessun modello in memoria','I modelli caricati da Ollama compariranno qui.'];
+  updateMarkup(grid,shown.map(card).join('')||'<div class="empty">'+icon(empty[0])+'<h3>'+empty[1]+'</h3><p>'+empty[2]+'</p>'+btn(narrowed?'clearFilters':'home',narrowed?'Azzera filtri':'Mostra tutti i modelli')+'</div>');
   translateUI();
 }
-const solo=['complete','embed','ocr','translate'];
 const prompts={
   chat:['Riassumi un testo','Spiegami un concetto','Analizza un’immagine'],
   code:['Correggi una query SQL','Scrivi un test Java','Analizza questo errore'],
@@ -311,11 +371,19 @@ if(window.chrome?.webview){
     }catch{window.chrome.webview.postMessage('failed')}
   });
 }
+let libraryPage='home',libraryOffset=0;
 function go(target){
+  const leaving=target==='chat'||target==='work';
+  if(page===libraryPage&&leaving)libraryOffset=window.scrollY||0;
+  const offset=(page==='chat'||page==='work')&&target===libraryPage?libraryOffset:0;
   close();flush();closeSide();page=target;current=null;hidePanel();$('#chat').innerHTML='';
-  $('#split').hidden=page!=='chat';$('#library').hidden=page==='chat'||page==='work';$('#developer').hidden=page!=='work';if(page==='work')workspace.show();filter='all';$('#query').value='';
+  $('#split').hidden=page!=='chat';$('#library').hidden=leaving;$('#developer').hidden=page!=='work';
+  if(page==='work')workspace.show();
+  if(!leaving&&page!==libraryPage){resetLibrary();libraryPage=page}
   if(page!=='chat'){save('last',null);document.body.classList.remove('focus')}
-  renderLibrary();history();window.scrollTo(0,0)
+  renderLibrary();history();
+  if(!leaving)redrawBanner();
+  window.scrollTo(0,offset)
 }
 function closeSide(){document.body.classList.remove('drawer');$('#veil').hidden=true}
 function newChat(model,opts={}){
@@ -324,7 +392,7 @@ function newChat(model,opts={}){
 }
 function choose(secret=false){
   const local=models.filter(m=>m.installed).sort((a,b)=>Number(favorites.has(b.id))-Number(favorites.has(a.id)));
-  if(!local.length)return dialog('Nuova chat','<p>Avvia Ollama e verifica i modelli installati.</p>'+btn('home','Apri libreria'));
+  if(!local.length)return dialog('Nuova chat',(online?'<p>Installa un modello per iniziare.</p>':'<p>Apri Ollama per iniziare una chat.</p>'+btn('reconnect','Riprova'))+btn('home','Apri libreria'));
   if(local.length===1||byId(cfg.defaultModel)?.installed)return newChat(byId(cfg.defaultModel)?.installed?cfg.defaultModel:local[0].id,{private:!!(secret||cfg.incognito)});
   dialog('Scegli un modello',local.map(m=>'<button class="choice" data-do="'+(secret?'secretStart':'start')+'" data-id="'+esc(m.id)+'">'+logo(m)+'<span>'+esc(m.name)+'<small>'+m.task+'</small></span>'+icon('right')+'</button>').join(''))
 }
@@ -371,24 +439,98 @@ function open(c){
   if(!c||c.trash)return c&&organize(c);
   go('chat');current=c;const m=chatModel(c.model);
   if(!c.private&&chat(c.id))save('last',c.id);
-  const extra=m.mode==='translate'?select('src',languages(c.src||'it'))+select('dst',languages(c.dst||'en')):m.mode==='ocr'?select('ocr',['Text Recognition','Table Recognition','Formula Recognition'].map(v=>opt(v,v,c.ocr)).join('')):'';
-  $('#chat').innerHTML='<div class="chatbar">'+link('home','back','Libreria')+'<button class="row" data-do="switch">'+logo(m)+'<strong>'+esc(m.name)+'</strong>'+icon('down')+'</button><div class="spacer"></div>'+link('find','search','Cerca')+link('canvas','panel','Canvas')+link('export','download','Esporta Markdown')+btn('chatMenu','•••','','icon')+'</div><div id="pins"></div><div id="thread"><div id="conversation"></div></div><div class="composer"><div id="attached"></div><div id="slash"></div><textarea rows="2" id="input" placeholder="Scrivi un messaggio o digita / per i comandi…" aria-label="Messaggio"></textarea><div class="controls"><input hidden type="file" id="file" multiple>'+link('file','clip','Allega file')+extra+(m.caps.includes('thinking')?check('think','Ragiona',c.think??m.mode==='reason'):'')+btn('context','Contesto','','subtle')+'<div class="spacer"></div><button class="primary" data-do="send" id="send"></button></div></div><div class="hint"></div>';
-  for(const key of ['src','dst','ocr','think'])if($('#'+key))$('#'+key).onchange=e=>{c[key]=key==='think'?e.target.checked:e.target.value;persist(c)};
-  $('#input').value=c.draft||'';
+  const extra=m.mode==='translate'?select('src',languages(c.src||'it'))+link('swapLang','swap','Inverti lingue')+select('dst',languages(c.dst||'en')):
+    m.mode==='ocr'?select('ocr',['Text Recognition','Table Recognition','Formula Recognition'].map(v=>opt(v,v,c.ocr)).join('')):
+    m.mode==='complete'?btn('cursor','<CURSOR>','','soft'):m.caps.includes('audio')?link('record','audio','Registra voce'):'';
+  const hints={complete:'Incolla il codice e inserisci <CURSOR> nel punto da completare…',translate:'Scrivi o incolla il testo da tradurre…',embed:'Scrivi la domanda sul documento…',ocr:'Allega un’immagine e scegli cosa estrarre…'};
+  $('#chat').innerHTML='<div class="chatbar">'+link('backLibrary','back','Torna alla libreria')+
+    '<button class="row" data-do="switch" title="Cambia modello · Ctrl Shift M">'+logo(m)+'<strong>'+esc(m.name)+'</strong>'+icon('down')+'</button>'+
+    (c.private?'<span class="private-badge">'+icon('private')+'Privata</span>':'')+
+    '<div class="spacer"></div>'+link('find','search','Cerca')+link('canvas','panel','Canvas')+link('export','download','Esporta Markdown')+link('chatMenu','more','Altre opzioni')+'</div>'+
+    '<div id="pins"></div><div class="thread-wrap"><div id="thread"><div id="conversation"></div></div>'+
+    '<button class="jump-end" hidden id="latest" data-do="end">'+icon('down')+'Ultimo messaggio</button></div>'+
+    '<div class="composer"><div id="attached"></div><div id="guidance" role="status" hidden></div><div id="slash"></div>'+
+    '<textarea rows="2" id="input" placeholder="'+esc(hints[m.mode]||'Scrivi un messaggio o digita / per i comandi…')+'" aria-label="Messaggio"></textarea>'+
+    '<div class="controls"><input hidden type="file" id="file" multiple>'+link('file','clip','Allega file')+extra+
+    (m.caps.includes('thinking')?check('think','Ragiona',c.think??m.mode==='reason'):'')+
+    '<button data-do="context" class="usage" title="Contesto e memoria della chat"><span id="usageText"></span></button>'+
+    '<div class="spacer"></div><button class="primary" data-do="send" id="send"></button></div></div><div class="hint"></div>';
+  $('#thread').onscroll=followButton;
+  if(m.mode==='translate'){
+    $('#src').setAttribute('aria-label','Lingua di origine');
+    $('#dst').setAttribute('aria-label','Lingua di destinazione');
+  }
+  for(const key of ['src','dst','ocr','think'])if($('#'+key))$('#'+key).onchange=e=>{c[key]=key==='think'?e.target.checked:e.target.value;persist(c);hint()};
+  $('#input').value=c.draft||'';growInput();
   $('#input').oninput=()=>{
     c.draft=val('input');if(!c.messages.length)c.title=c.draft.trim().slice(0,55)||c.files[0]?.name||'Nuova chat';
     clearTimeout(dirtyTimer);dirtyTimer=setTimeout(()=>{dirtyTimer=null;if(c.draft||c.canvas||chat(c.id))touch(c)},350);
-    const q=c.draft.trimStart();
-    $('#slash').innerHTML=/^\/\w*$/.test(q)?Object.entries({...shortcuts,...cfg.commands}).filter(([k])=>k.startsWith(q.slice(1))).map(([k,t])=>btn('prompt','/'+k,t+': ')).join(''):'';
-    hint();
+    growInput();slashCommands(c.draft);hint();
   };
-  $('#input').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();if(!busy(c))sendMessage().catch(error)}};
+  $('#input').onkeydown=e=>{
+    if(e.isComposing)return;
+    const commands=$('#slash').querySelectorAll?.('button');
+    if(commands?.length){
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('#slash').innerHTML='';return}
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault();
+        selectRow(commands,e.key==='ArrowDown'?1:-1);return
+      }
+      if((e.key==='Enter'||e.key==='Tab')&&!e.shiftKey){
+        e.preventDefault();$('#slash [aria-current=true]')?.click();return
+      }
+    }
+    if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy(c))sendMessage().catch(error)}
+  };
   $('#file').onchange=e=>{attach(c,[...e.target.files]).catch(error);e.target.value=''};
   $('#input').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();attach(c,[...e.clipboardData.files]).catch(error)}};
   $('#chat').ondragover=e=>{e.preventDefault();$('#chat').classList.add('over')};
   $('#chat').ondragleave=()=>$('#chat').classList.remove('over');
   $('#chat').ondrop=e=>{e.preventDefault();$('#chat').classList.remove('over');attach(c,[...e.dataTransfer.files]).catch(error)};
   showFiles();history();draw();hint();$('#input').focus()
+}
+function growInput(){
+  const input=$('#input');
+  input.style.height='auto';
+  if(input.scrollHeight)input.style.height=input.scrollHeight+'px';
+}
+function selectRow(rows,step){
+  if(!rows.length)return;
+  const prev=[...rows].findIndex(x=>x.getAttribute('aria-current')==='true');
+  const next=prev<0?(step<0?rows.length-1:0):(prev+step+rows.length)%rows.length;
+  rows[prev]?.removeAttribute('aria-current');
+  rows[next].setAttribute('aria-current','true');
+  rows[next].scrollIntoView({block:'nearest'});
+}
+function slashCommands(draft){
+  const q=draft.trimStart(),slot=$('#slash');
+  slot.innerHTML=/^\/\w*$/.test(q)?Object.entries({...shortcuts,...cfg.commands})
+    .filter(([k])=>k.startsWith(q.slice(1)))
+    .map(([k,t],i)=>'<button data-do="prompt" data-id="'+esc(t+': ')+'"'+(i?'':' aria-current="true"')+'><strong>/'+esc(k)+'</strong><span>'+esc(t)+'</span></button>').join(''):'';
+}
+function insertPrompt(text,replaceSlash=false){
+  const el=$('#input');
+  if(replaceSlash&&/^\s*\/\w*$/.test(el.value))el.value=text;
+  else if(el.value&&!replaceSlash)el.value=text+el.value;
+  else if(el.setRangeText)el.setRangeText(text,el.selectionStart,el.selectionEnd,'end');
+  else el.value+=text;
+  el.oninput();el.focus();
+}
+function followButton(){
+  const el=$('#thread');
+  $('#latest').hidden=el.scrollHeight-el.scrollTop-el.clientHeight<110;
+}
+function showGuidance(m,c,raw){
+  const el=$('#guidance');
+  const issue=draftIssue(m,raw,c.files,c.src,c.dst);
+  el.hidden=!issue;
+  if(!issue){el.innerHTML='';return null}
+  const choice=issue.switchable&&alternatives(models,raw,c.files)[0];
+  const next=choice?btn('swap','Usa '+choice.name,choice.id,'subtle'):
+    !m.installed&&!online?btn('status','Riconnetti','','subtle'):
+    issue.switchable?btn('switch','Cambia modello','','subtle'):'';
+  el.innerHTML=icon('info')+'<span>'+esc(issue.message)+'</span>'+next;
+  return issue
 }
 function contextFor(c){
   const m=chatModel(c.model),profile=cfg.profiles?.[m.id]||{},agent=find('agent',c.agent),project=find('project',c.project);
@@ -400,25 +542,30 @@ function hint(){
   const c=current;if(!c||!$('#send'))return;
   const m=chatModel(c.model),{ctx,agent,project}=contextFor(c);
   const stop=busy(c);
-  $('#send').disabled=!stop&&!m.installed;
+  const issue=showGuidance(m,c,c.draft||'');
+  $('#send').disabled=!stop&&!!(issue||!c.draft?.trim()&&!c.files.length);
   $('#send').innerHTML=icon(stop?'stop':'send');$('#send').title=stop?'Interrompi':'Invia';$('#send').setAttribute('aria-label',$('#send').title);
-  $('.hint').textContent=[c.private?'Privata · non salvata':failure?'Errore salvataggio':activeSave?'Salvataggio…':'Archivio locale',!m.installed?'Modello non disponibile':'',agent?.name,project?.name].filter(Boolean).join(' · ');
-  const el=$('#chat [data-do=context]');el.textContent='≈ '+estimate(c)+' / '+ctx;el.classList.toggle('warn',estimate(c)>ctx*.75)
+  $('.hint').textContent=[c.private?'Privata · non salvata':failure?'Errore salvataggio':activeSave?'Salvataggio…':'Archivio locale',agent?.name,project?.name].filter(Boolean).join(' · ');
+  const el=$('#chat [data-do=context]'),tokens=estimate(c);
+  $('#usageText').textContent='≈ '+tokens+' / '+ctx;
+  el.style.setProperty('--used',Math.min(100,tokens*100/ctx)+'%');
+  el.setAttribute('aria-label','Contesto stimato, '+tokens+' token su '+ctx+'. Apri la memoria della chat');
+  el.classList.toggle('warn',tokens>ctx*.75)
 }
 function draw(scroll=true){
   if(!current)return;
   const c=current,m=chatModel(c.model),el=$('#conversation');
   $('#pins').innerHTML=c.messages.map((msg,i)=>msg.pinned?btn('jump','◆ '+msg.content.slice(0,40),c.id+':'+i):'').join('');
   if(!c.messages.length){
-    el.innerHTML='<div class="welcome">'+logo(m)+'<h2>'+esc(find('agent',c.agent)?.name||m.task)+'</h2><p>'+esc(({complete:'Inserisci <CURSOR> nel punto da completare.',embed:'Allega un testo e scrivi la tua ricerca.',ocr:'Allega una pagina come immagine.'})[m.mode]||m.desc)+'</p>'+(find('agent',c.agent)?.prompts||prompts[m.mode]||[]).map(t=>btn('prompt',t,t+': ')).join('')+'</div>';return
+    el.innerHTML='<div class="welcome">'+logo(m)+'<h2>'+esc(find('agent',c.agent)?.name||m.task)+'</h2><p>'+esc(({complete:'Inserisci <CURSOR> nel punto da completare.',embed:'Allega un testo e scrivi la tua ricerca.',ocr:'Allega una pagina come immagine.'})[m.mode]||m.desc)+'</p>'+'<div class="suggestions">'+(find('agent',c.agent)?.prompts||prompts[m.mode]||[]).filter(t=>t!=='Analizza un’immagine'||m.caps.includes('vision')).map(t=>'<button data-do="prompt" data-id="'+esc(t+': ')+'">'+esc(t)+icon('arrow')+'</button>').join('')+'</div>'+'</div>';return
   }
   el.innerHTML=c.messages.map((msg,i)=>{
     const who=msg.role==='user'?'Tu':msg.modelName||m.name;
-    return '<div class="msg '+(msg.role==='user'?'user':'assistant')+'" id="msg'+i+'"><div class="who">'+esc(who)+' · '+esc(msg.time?new Date(msg.time).toLocaleString(cfg.lang):'')+(msg.file&&!msg.files?.length?' · '+esc(msg.file):'')+'</div>'+fileList(msg.files||[],i)+'<div class="bubble">'+(msg.content?format(msg.content,msg.role==='user'||msg.incomplete):'<em>'+esc(msg.progress||'In coda…')+'</em>')+'</div><div class="meta">'+link('message','copy','Copia',i)+btn('quote','Cita',i,'subtle')+btn(msg.role==='user'?'edit':'retryMsg',msg.role==='user'?'Modifica':'Rigenera',i,'subtle')+btn('msgMenu','•••',i,'subtle')+(msg.mark?' ★':'')+(msg.pinned?' ◆':'')+esc((msg.excerpt?'Allegati lunghi · usati estratti. ':'')+(msg.stats||''))+'</div></div>'
+    return '<div class="msg '+(msg.role==='user'?'user':'assistant')+'" id="msg'+i+'"><div class="who">'+esc(who)+' · '+esc(msg.time?new Date(msg.time).toLocaleString(cfg.lang):'')+(msg.file&&!msg.files?.length?' · '+esc(msg.file):'')+'</div>'+fileList(msg.files||[],i)+'<div class="bubble">'+(msg.content?format(msg.content,msg.role==='user'||msg.incomplete):'<em>'+esc(msg.progress||'In coda…')+'</em>')+'</div><div class="meta">'+link('message','copy','Copia',i)+btn('quote','Cita',i,'subtle')+btn(msg.role==='user'?'edit':'retryMsg',msg.role==='user'?'Modifica':'Rigenera',i,'subtle')+link('msgMenu','more','Altre azioni sul messaggio',i)+(msg.mark?' ★':'')+(msg.pinned?' ◆':'')+esc((msg.excerpt?'Allegati lunghi · usati estratti. ':'')+(msg.stats||''))+'</div></div>'
   }).join('');
-  if(scroll)bottom();diagrams().catch(error)
+  if(scroll)bottom();else followButton();diagrams().catch(error)
 }
-function bottom(){const el=$('#thread');el.scrollTop=el.scrollHeight}
+function bottom(){const el=$('#thread');el.scrollTop=el.scrollHeight;$('#latest').hidden=true}
 function updateBubble(c,answer){
   if(c!==current)return;
   const t=$('#thread'),follow=t.scrollTop+t.clientHeight+110>=t.scrollHeight;
@@ -504,18 +651,15 @@ function extractPassages(text,q,max,name){
 async function sendMessage(){
   const c=current,m=chatModel(c.model);
   if(busy(c)){jobs.find(x=>x.c===c&&!x.done)?.ac.abort();return}
-  if(!m.installed)throw Error('Modello non disponibile.');
-  const raw=val('input'),files=c.files;clearTimeout(dirtyTimer);dirtyTimer=null;
-  if(!raw.trim()&&!files.length)return;if(raw.length>48000)throw Error('Oltre 48.000 caratteri. Salva il testo come documento e allegalo.');
-  if(files.some(f=>f.type==='image')&&!m.caps.includes('vision'))throw Error('Seleziona un modello con visione.');
-  if(files.some(f=>f.type==='wav')&&(files.length>1||raw.trim()||!m.caps.includes('audio')))throw Error('Allega un solo WAV senza testo a Gemma 4.');
-  if(m.mode==='embed'&&(!files.length||!raw.trim()))throw Error('Allega un testo e scrivi una domanda.');
-  if(m.mode==='ocr'&&!files.some(f=>f.type==='image'))throw Error('Allega una foto.');
-  if(m.mode==='translate'&&val('src')===val('dst'))throw Error('Scegli lingue diverse.');
+  const raw=val('input'),files=c.files;
+  const issue=draftIssue(m,raw,files,c.src,c.dst);
+  if(issue){hint();$('#input').focus();return}
+  if(!raw.trim()&&!files.length)return;
+  clearTimeout(dirtyTimer);dirtyTimer=null;
   const usr={role:'user',time:Date.now(),content:raw||files.map(f=>f.name).join(', '),files},ans={role:'assistant',content:'',time:Date.now(),incomplete:true,modelName:m.name};
   const first=!c.messages.length;
   if(first)c.title=usr.content.slice(0,56);
-  c.messages.push(usr,ans);c.files=[];c.draft='';$('#input').value='';$('#slash').innerHTML='';showFiles();
+  c.messages.push(usr,ans);c.files=[];c.draft='';$('#input').value='';$('#slash').innerHTML='';growInput();showFiles();
   const think=!!$('#think')?.checked,source=$('#src')?.value,target=$('#dst')?.value,ocr=$('#ocr')?.value;
   touch(c);draw();hint();
   enqueue(c.title,async signal=>{
@@ -588,7 +732,7 @@ function fileList(files,index){
     return '<span class="chip"><button class="media '+(f.type==='image'?'photo':'')+'" data-do="preview" data-id="'+id+'">'+(f.type==='image'?'<img alt="" src="'+esc(f.thumb)+'">':icon('clip'))+'<span>'+esc(f.name)+'</span></button>'+(index==='d'?link('detach','x','Rimuovi',id):'')+'</span>'
   }).join('')
 }
-function showFiles(){$('#attached').innerHTML=fileList(current.files,'d')}
+function showFiles(){$('#attached').innerHTML=fileList(current.files,'d');hint()}
 const fileAt=id=>{const [i,j]=id.split(':');return (i==='d'?current:current.messages[i]).files[j]};
 const gallery=()=>[...current.messages.flatMap((m,i)=>(m.files||[]).map((f,j)=>i+':'+j)),...current.files.map((_,j)=>'d:'+j)].filter(id=>fileAt(id).type==='image');
 async function parseFile(f,body){
@@ -761,7 +905,7 @@ function indexDoc(ref){
 }
 function profile(m){
   const o=cfg.profiles?.[m.id]||{};
-  form(m.name,'<div class="detail">'+logo(m)+'<div>'+esc(m.id)+'<small>'+fmt(m.size)+' · '+(!m.installed?'Da installare':m.ram?fmt(m.ram/1e9)+' in memoria':'Installato')+'</small></div></div><p>'+esc(m.desc)+'</p><small>'+esc(m.caps.join(' · '))+'</small><div class="buttons">'+(m.installed?btn('start','Apri',m.id)+btn('custom','Crea variante',m.id):btn('copy','Copia comando',m.id)+(!cfg.metered?btn('install','Scarica',m.id):''))+'</div>'+modelFields(o),async()=>{
+  form(m.name,'<div class="detail">'+logo(m)+'<div>'+esc(m.id)+'<small>'+fmt(m.size)+' · '+(!m.installed?'Da installare':m.ram?fmt(m.ram/1e9)+' in memoria':'Installato')+'</small></div></div><p>'+esc(m.desc)+'</p><small>'+esc(m.caps.join(' · '))+'</small><div class="buttons">'+(m.installed?btn('start','Apri',m.id)+btn('custom','Crea variante',m.id)+(!solo.includes(m.mode)?btn('arena','Confronta in Arena',m.id):''):btn('copy','Copia comando',m.id)+(!cfg.metered?btn('install','Scarica',m.id):''))+'</div>'+modelFields(o),async()=>{
     (cfg.profiles??={})[m.id]=getFields();await configure();hint()
   },'Salva profilo')
 }
@@ -794,8 +938,8 @@ function custom(id){
   $('#modelfile').onchange=async e=>{$('#spec').value=await e.target.files[0].text()}
 }
 let arenaResult=[],arenaQuestion='';
-function arena(){
-  const local=available();
+function arena(preselected){
+  const local=available().sort((a,b)=>Number(b.id===preselected)-Number(a.id===preselected));
   dialog('Arena e benchmark','<p>Esecuzione in sequenza sulla macchina locale. Puoi misurare anche un solo modello.</p><div class="columns">'+line('Modello A',select('ma',options(local[0]?.id)))+line('Modello B',select('mb',opt('','Solo test A')+options(local[1]?.id)))+'</div>'+field('question',arenaQuestion||'Spiega la differenza tra un indice e una chiave primaria in SQL.',3)+btn('compare','Avvia prova')+btn('ranking','Classifica')+'<div class="columns" id="arenaResults"></div>',true);renderArena()
 }
 function renderArena(){
@@ -924,7 +1068,13 @@ async function lab(){
 }
 
 function switchModel(){
-  dialog('Cambia modello',models.filter(m=>m.installed).map(m=>btn('swap',m.name,m.id,'choice')).join('')||'<p>Nessun modello disponibile.</p>')
+  const {draft,files,model}=current;
+  const local=models.filter(m=>m.installed);
+  const choices=local.map(m=>{
+    const issue=draftIssue(m,draft,files);
+    return '<button class="choice" data-do="swap" data-id="'+esc(m.id)+'" '+(m.id===model||issue?.switchable?'disabled':'')+'>'+logo(m)+'<span>'+esc(m.name)+'<small>'+esc(issue?.switchable?issue.message:m.task)+'</small></span>'+(m.id===model?icon('ok'):icon('right'))+'</button>';
+  });
+  dialog('Cambia modello',choices.join('')||'<p>Nessun modello disponibile.</p>'+btn('status','Riprova'));
 }
 function chatMenu(){
   const c=current;
@@ -950,9 +1100,31 @@ function messageMenu(i){
 }
 function palette(){
   const commands=[['work','Workspace Dev'],['new','Nuova chat'],['secret','Chat privata'],['home','Libreria'],['projects','Progetti'],['agents','Assistenti'],['search','Ricerca globale'],['lab','Strumenti e risorse'],['arena','Arena'],['commands','Comandi rapidi'],['data','Backup e ripristino'],['settings','Impostazioni'],['fullscreen','Schermo intero'],...(current?[['switch','Cambia modello'],['canvas','Canvas'],['focus','Modalità Focus'],['gallery','Galleria'],['context','Memoria della chat']]:[])];
-  dialog('Comandi',input('quick')+'<div id="actions"></div>');
-  const show=()=>$('#actions').innerHTML=commands.filter(([,t])=>t.toLowerCase().includes(val('quick').toLowerCase())).map(([a,t])=>btn(a,t,'','choice')).join('');
-  show();$('#quick').oninput=show;$('#quick').onkeydown=e=>{if(e.key==='Enter')$('#actions button')?.click()};$('#quick').focus()
+  const icons={work:'code',new:'plus',secret:'private',home:'grid',projects:'folder',agents:'spark',search:'search',lab:'sliders',arena:'arena',commands:'list',data:'drive',settings:'settings',gallery:'vision',switch:'swap'};
+  const keys={new:'Ctrl K',search:'Ctrl Shift F',switch:'Ctrl Shift M'};
+  dialog('Comandi rapidi','<label class="quick-field">'+icon('search')+'<input autocomplete="off" id="quick" aria-label="Cerca comandi, chat e modelli" placeholder="Cerca comandi, chat e modelli…"></label><div id="actions"></div><small class="quick-help">↑ ↓ &nbsp; Naviga &nbsp; · &nbsp; Invio &nbsp; Apri &nbsp; · &nbsp; Esc &nbsp; Chiudi</small>');
+  const quick=$('#quick'),results=$('#actions');
+  function row(action,id,name,mark,detail=''){
+    return '<button data-do="'+action+'" data-id="'+esc(id)+'">'+mark+'<span>'+esc(name)+'</span>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</button>';
+  }
+  function show(){
+    const q=quick.value.trim();
+    const group=(title,rows)=>rows.length?'<h4>'+title+'</h4>'+rows.join(''):'';
+    const commandRows=commands.filter(([,t])=>matchesWords(q,t)).map(([a,t])=>row(a,'',t,icon(icons[a]||'panel'),keys[a]));
+    const chatRows=chats().filter(c=>!c.trash&&!c.private&&!c.archived&&matchesWords(q,c.title,c.tag,c.model)).slice(0,q?12:3)
+      .map(c=>row('resume',c.id,c.title,icon('chat'),c.draft?'Bozza':''));
+    const modelRows=selectModels(models,{term:q,filter:'installed'}).map(m=>row('start',m.id,m.name,logo(m),m.task));
+    results.innerHTML=group('Azioni',commandRows)+group('Conversazioni',chatRows)+group('Nuova chat con',modelRows)||'<p>Nessun risultato. Prova con un altro nome.</p>';
+    results.scrollTop=0;results.querySelector('button')?.setAttribute('aria-current','true');
+  }
+  quick.oninput=show;quick.onkeydown=e=>{
+    if(e.isComposing)return;
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();selectRow(results.querySelectorAll('button'),e.key==='ArrowDown'?1:-1);
+    }
+    if(e.key==='Enter'){e.preventDefault();results.querySelector('[aria-current=true]')?.click()}
+  };
+  show();quick.focus();
 }
 function folder(){
   form('Nuova cartella',cfg.folders.map(f=>btn('folderEdit',f.name+' · Modifica',f.id)).join('')+line('Nome',input('folderName'))+line('Dentro',select('parent',opt('','Nessuna')+choices(cfg.folders,''))),async()=>{
@@ -987,11 +1159,27 @@ async function handle(act,id,b){
     case 'toggle':if(matchMedia('(max-width:860px)').matches){document.body.classList.add('drawer');$('#veil').hidden=false}else document.body.classList.toggle('collapsed');break;
     case 'work':go('work');break;
     case 'home':go('home');break;
+    case 'backLibrary':go(libraryPage);break;
+    case 'activity':activity=activity===id?'':id;renderLibrary();break;
+    case 'clearFilters':resetLibrary();renderLibrary();$('#query').focus();break;
     case 'new':choose();break;
     case 'secret':choose(true);break;
     case 'secretStart':newChat(id,{private:true});break;
     case 'switch':switchModel();break;
-    case 'swap':c.model=id;delete c.think;touch(c);open(c);break;
+    case 'swap':
+      if(!m?.installed)throw Error('Modello non disponibile.');
+      if(busy(c))throw Error('Attendi la risposta prima di cambiare modello.');
+      c.model=id;delete c.think;
+      if(chat(c.id)||c.draft||c.files.length)touch(c);
+      open(c);break;
+    case 'swapLang':
+      [c.src,c.dst]=[val('dst'),val('src')];$('#src').value=c.src;$('#dst').value=c.dst;
+      persist(c);hint();break;
+    case 'cursor':{
+        const input=$('#input');
+        input.setRangeText('<CURSOR>',input.selectionStart,input.selectionEnd,'end');
+        input.oninput();input.focus();break;
+      }
     case 'start':newChat(id);break;
     case 'resume':open(chat(id));break;
     case 'view':list=!list;save('list',list);renderLibrary();break;
@@ -1048,7 +1236,7 @@ async function handle(act,id,b){
     case 'purge':form('Elimina definitivamente?','<p>Rimarranno solo le copie nei backup già creati.</p>',async()=>{await writes;if(chat(id).private)sessionChats=sessionChats.filter(x=>x.id!==id);else await drop('chat',id);history()},'Elimina');break;
     case 'titleAI':close();enqueue('Titolo',s=>autoTitle(chat(id),s),chat(id));break;
     case 'summary':if(c.messages.length<7)throw Error('Servono almeno 7 messaggi.');close();enqueue('Riassunto',s=>summarize(c,s),c);break;
-    case 'arena':arena();break;
+    case 'arena':arena(id);break;
     case 'compare':compareModels();break;
     case 'rate':{
       const [i,v]=id.split(':'),r=arenaResult[i];r.rating=+v;r.id??=uid();await put('score',{id:r.id,model:r.model,rating:+v,first:r.first,time:r.time,mem:r.mem});renderArena();break
@@ -1071,7 +1259,7 @@ async function handle(act,id,b){
     case 'file':$('#file').click();break;
     case 'record':close();return record();
     case 'send':return sendMessage();
-    case 'prompt':$('#input').value=id;$('#input').oninput();$('#input').focus();break;
+    case 'prompt':insertPrompt(id,!!b?.closest('#slash'));break;
     case 'pin':case 'mark':{const k=act==='pin'?'pinned':'mark';msg[k]=!msg[k];close();touch(c);draw(false);hint();break}
     case 'memo':manage('memory');$('#memo').value=msg.content;break;
     case 'msgMenu':messageMenu(id);break;
@@ -1115,19 +1303,26 @@ document.addEventListener('click',e=>{
   if(a)handle(a,id,b).catch(error)
 });
 $('#query').oninput=renderLibrary;
+$('#activitySelect').onchange=e=>{activity=e.target.value;renderLibrary()};
+$('#sort').onchange=e=>{order=e.target.value;save('order',order);renderLibrary()};
 document.addEventListener('keydown',e=>{
-  if($('#dw-review').open||page==='work'&&e.target.closest?.('#developer'))return;
-  if(!booted)return;
+  if(!booted||$('#dw-review').open||e.isComposing)return;
   if($('#modal').open){
     if($('#photo')&&['ArrowLeft','ArrowRight'].includes(e.key))handle(e.key==='ArrowLeft'?'prev':'next').catch(error);
     return
   }
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='p'){
+    e.preventDefault();
+    if(e.shiftKey||page!=='work'||!workspace.focusFilter())palette();
+    return;
+  }
+  if(page==='work'&&e.target.closest?.('#developer'))return;
   if(e.key==='Escape'){
     if(busy(current))jobs.find(j=>j.c===current)?.ac.abort();else if(!$('#panel').hidden)hidePanel();else document.body.classList.remove('focus');closeSide()
   }
-  if(e.key==='/'&&!current&&document.activeElement!==$('#query')){e.preventDefault();$('#query').focus()}
+  if(e.key==='/'&&!current&&page!=='work'&&document.activeElement!==$('#query')){e.preventDefault();$('#query').focus()}
   if(!e.ctrlKey)return;
-  const a=({'k':'new','p':'palette','b':'toggle','F':'search',...current?{f:'find',M:'switch',C:'latest'}:{}})[e.shiftKey?e.key.toUpperCase():e.key.toLowerCase()];
+  const a=({'k':'new','b':'toggle','F':'search',...current?{f:'find',M:'switch',C:'latest'}:{}})[e.shiftKey?e.key.toUpperCase():e.key.toLowerCase()];
   if(a){e.preventDefault();if(a==='latest')copy(current.messages.findLast(m=>m.role==='assistant')?.content||'');else handle(a).catch(error)}
 });
 $('#resize').onpointerdown=e=>{
@@ -1167,12 +1362,14 @@ async function record(){
   }catch(e){stop();throw e}
 }
 const menuLabels=[
- ['Nuova chat','New chat','Nuevo chat'],['Modelli','Models','Modelos'],['Preferiti','Favorites','Favoritos'],['In memoria','Loaded','En memoria'],['Assistenti','Assistants','Asistentes'],['Progetti','Projects','Proyectos'],['Strumenti','Tools','Herramientas'],['Conversazioni','Chats','Conversaciones'],['Impostazioni','Settings','Ajustes'],['Archivio e backup','Storage & backups','Datos y copias'],['Solo locale','Local only','Solo local'],['Nessun download automatico','No automatic downloads','Sin descargas automáticas'],['Area di lavoro','Workspace','Espacio de trabajo'],['Libreria modelli','Model library','Biblioteca de modelos'],['Tutti','All','Todos'],['Installati','Installed','Instalados'],['Da installare','Not installed','Sin instalar'],['Apri chat','Open chat','Abrir chat'],['Copia comando','Copy command','Copiar comando'],['Tutte le chat','All chats','Todos los chats'],['Cestino','Trash','Papelera'],['Preferite','Favorites','Favoritas'],['Archiviate','Archived','Archivadas'],['Segnalibri','Bookmarks','Marcadores'],['Chiudi','Close','Cerrar'],['Oggi','Today','Hoy'],['Ieri','Yesterday','Ayer'],['Chat','Chat','Chat'],['Ollama connesso','Ollama connected','Ollama conectado']
+  ['Tutte le attività','All tasks','Todas las actividades'],
+ ['Comandi','Commands','Comandos'],['Installato','Installed locally','Instalado'],['Conversazione','Conversation','Conversación'],['Codice','Code','Código'],['Immagini','Images','Imágenes'],['Ragionamento','Reasoning','Razonamiento'],['Traduzione','Translation','Traducción'],['Ricerca nei testi','Text search','Búsqueda en textos'],['Azzera','Clear','Restablecer'],['Ordina','Sort','Ordenar'],['Ultimo uso','Last used','Último uso'],['Nome A–Z','Name A–Z','Nombre A–Z'],['Più piccoli','Smallest','Menor tamaño'],['Più grandi','Largest','Mayor tamaño'],
+  ['Nuova chat','New chat','Nuevo chat'],['Modelli','Models','Modelos'],['Preferiti','Favorites','Favoritos'],['In memoria','Loaded','En memoria'],['Assistenti','Assistants','Asistentes'],['Progetti','Projects','Proyectos'],['Strumenti','Tools','Herramientas'],['Conversazioni','Chats','Conversaciones'],['Impostazioni','Settings','Ajustes'],['Archivio e backup','Storage & backups','Datos y copias'],['Solo locale','Local only','Solo local'],['Nessun download automatico','No automatic downloads','Sin descargas automáticas'],['Area di lavoro','Workspace','Espacio de trabajo'],['Libreria modelli','Model library','Biblioteca de modelos'],['Tutti','All','Todos'],['Installati','Installed','Instalados'],['Da installare','Not installed','Sin instalar'],['Apri chat','Open chat','Abrir chat'],['Copia comando','Copy command','Copiar comando'],['Tutte le chat','All chats','Todos los chats'],['Cestino','Trash','Papelera'],['Preferite','Favorites','Favoritas'],['Archiviate','Archived','Archivadas'],['Segnalibri','Bookmarks','Marcadores'],['Chiudi','Close','Cerrar'],['Oggi','Today','Hoy'],['Ieri','Yesterday','Ayer'],['Chat','Chat','Chat'],['Ollama connesso','Ollama connected','Ollama conectado']
 ];
 function translateUI(){
   if(!cfg)return;
   const lang=['it','en','es'].indexOf(cfg.lang);
-  for(const el of document.querySelectorAll('aside button,aside h4,aside .privacy *,header button,.crumb strong,#heading,#filters button,footer button,#scope option')){
+  for(const el of document.querySelectorAll('aside button,aside h4,aside .privacy *,header button,.quick-open span,.crumb strong,#heading,#filters button,#activities button,#activitySelect option,#sort option,#clearFilters,.model-meta span,footer button,#scope option')){
     for(const n of el.childNodes)if(n.nodeType===3){
       const label=menuLabels.find(r=>r.includes(n.data.trim()));
       if(label&&label[lang]!==n.data.trim())n.data=label[lang];
@@ -1188,5 +1385,6 @@ setInterval(()=>{
   if(!document.hidden&&!jobs.length&&!$('#modal').open)refresh()
 },20000);
 window.addEventListener('focus',()=>{if(booted&&!activeJob)refresh()});
-landscape($('canvas'));decorate([]);export const ready=boot();export {handle,desk,attach,current,jobs,writes,flush};
+const redrawBanner=landscape($('#landscape'));
+decorate([]);export const ready=boot();export {handle,desk,attach,current,jobs,writes,flush};
 
