@@ -2,6 +2,9 @@
 
 ## Navigazione rapida
 
+- **Inizio** · Premi `/` e cerca per nome una repository recente, una conversazione o un modello installato. Usa le frecce e Invio per aprire un risultato. Puoi filtrare le conversazioni per bozze, preferite e segnalibri. Un segnalibro riapre il messaggio originale. Le chat private, archiviate e cestinate restano fuori da Inizio.
+- **Riprendi** · Se hai già aperto una repository, la scheda del progetto mostra il ramo e le bozze. Premila per ritornare alla vista corrente oppure usa **Agente**, **Git** o **Test**. Il pulsante Test apre la scheda senza avviare comandi. Per cambiare progetto usa **Chiudi repo** in Workspace Dev.
+- **Impostazioni → All’avvio** · Puoi scegliere Inizio, Libreria modelli, Workspace Dev o l’ultima chat. Per impostazione predefinita, LamaDesk riapre l’ultima conversazione disponibile oppure mostra Inizio.
 - **Libreria** · Cerca anche con più parole, per esempio `qwen immagini`. Premi un’attività per filtrare e ripremila per rimuoverla. Combina il filtro con Installati o Da installare. Ordina per nome, dimensione o ultimo utilizzo. Quest’ultimo considera la data di modifica delle chat salvate che usano il modello, esclusi cestino e chat private. La freccia in chat riporta alla stessa selezione. **Azzera** cancella ricerca e filtri.
 - **Ctrl+P** · Cerca azioni, titoli di conversazioni e modelli locali. Spostati con le frecce e premi Invio. Il pulsante accanto a Nuova chat avvia una conversazione privata. I modelli di chat installati hanno un collegamento ad Arena nel proprio profilo.
 - **Chat** · Il pulsante di invio si attiva quando il messaggio è pronto. In caso di allegato incompatibile puoi cambiare modello conservando testo e file. Con `/` scegli un comando usando le frecce e inseriscilo con Tab o Invio. Esc chiude il menu. L’anello accanto al contatore stima il contesto testuale. Per tornare in fondo, usa **Ultimo messaggio**.
@@ -24,6 +27,20 @@ Apri **LamaDesk.exe** e scegli **Workspace Dev** dal menu laterale. Usa **Sfogli
 Se modifichi una bozza dopo aver generato la proposta, scarta la proposta e rigenerala sulla bozza aggiornata. Se cambi ramo, premi **Aggiorna**. Per riprendere una bozza o una proposta torna sul ramo originale e aggiorna la repo. Per iniziare sul nuovo ramo, riformula il piano. Un cambio di ramo tra il confronto e la scrittura o tra la conferma e l’avvio di un test interrompe l’operazione.
 
 Il piano corrente, le fonti scelte, il riepilogo delle verifiche e le istruzioni sono salvati per repo nell’archivio locale. **Nuova attività** sostituisce il piano corrente. Proposte in sospeso, bozze e log grezzi dell’agente restano in memoria durante la sessione. Se riapri un piano che usava un log, puoi allegarne un altro dalla scheda **Test**. I dati copiati nel testo di un piano o in una conversazione vengono salvati insieme a quel testo.
+
+### Strumenti dell’editor
+
+| Comando | Risultato |
+| --- | --- |
+| Ctrl+F | Cerca nel file. Puoi distinguere le maiuscole e cercare parole intere. |
+| Invio o Maiusc+Invio nella ricerca | Passa alla corrispondenza successiva o precedente. Funzionano anche F3 e Maiusc+F3 con la ricerca aperta. |
+| Ctrl+H | Sostituisci una o tutte le occorrenze nella bozza. La ricerca è letterale. |
+| Ctrl+Z nell’editor | Annulla l’ultima sostituzione finché la bozza non viene modificata di nuovo. Puoi anche riaprire Ctrl+H e premere **Annulla**. |
+| Ctrl+G | Vai a una riga oppure a una posizione come `42:8` per la riga 42, colonna 8. |
+| Ctrl+Maiusc+E | Nascondi o ripristina i pannelli laterali dell’editor. |
+| Esc | Chiudi la ricerca o esci dalla vista estesa. |
+
+Seleziona un frammento per mostrare **Spiega**, **Refactoring** e **Crea test**. Spiega invia al modello locale la selezione con il riferimento al file e le istruzioni configurate. La risposta rimane nella chat della repository. Le altre due azioni preparano un obiettivo modificabile nell’agente, che può cercare altri sorgenti quando crei il piano. Controlla il confronto con **Ctrl+S** prima di scrivere su disco.
 
 ### Completamento nell’editor
 
