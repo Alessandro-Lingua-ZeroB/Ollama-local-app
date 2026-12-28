@@ -5,6 +5,9 @@ import {format,highlight,compare,diagrams} from './render.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+  branch:'M6 3v12m0-4h5a6 6 0 0 0 6-6m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  play:'M6 4v16l13-8z',
+  history:'M3 4v6h6M3 10a9 9 0 1 1 1 7m8-10v6l4 2',
   code:'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18',
   folder:'M2.5 6q0-2 2-2H10l2.5 3h7q2 0 2 2v9q0 2-2 2h-15q-2 0-2-2Z',
   spark:'M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6',
@@ -358,7 +361,7 @@ $('#recents').ondragstart=e=>{
 $('#recents').ondragend=()=>$('#dropzones').hidden=true;
 $('#dropzones').ondragover=e=>e.preventDefault();
 $('#dropzones').ondrop=e=>{e.preventDefault();const c=chat(e.dataTransfer.getData('text/plain'));if(c&&e.target.dataset.drop!==undefined){c.folder=e.target.dataset.drop;persist(c);history()}$('#dropzones').hidden=true};
-const workspace=developer({api,desk,models:()=>models,settings:()=>cfg,generate:simple,enqueue,toast,copy,download});
+const workspace=developer({api,desk,models:()=>models,settings:()=>cfg,generate:simple,enqueue,toast,copy,download,icon});
 // WebView2 waits for pending writes before disposing the desktop window.
 if(window.chrome?.webview){
   window.chrome.webview.addEventListener('message',async event=>{

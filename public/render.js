@@ -51,17 +51,58 @@ export async function diagrams(){
     }catch{node.textContent='Controlla la sintassi del diagramma.'}
   }
 }
-export function compare(before,after){
-  const a=before.split('\n'),b=after.split('\n');
-  if(a.length*b.length>2000000)return 'Confronta blocchi più brevi.';
+export function diffLines(a,b){
+  if(a.length*b.length>2000000)return null;
   const m=Array.from({length:a.length+1},()=>new Uint32Array(b.length+1));
   for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)m[i][j]=a[i]===b[j]?1+m[i+1][j+1]:Math.max(m[i+1][j],m[i][j+1]);
-  let i=0,j=0,res='';
+  let i=0,j=0;
+  const rows=[];
   while(i<a.length||j<b.length){
-    if(i<a.length&&a[i]===b[j]){res+='  '+esc(a[i++]);j++}
-    else if(j===b.length||i<a.length&&m[i+1][j]>=m[i][j+1])res+='<del>− '+esc(a[i++])+'</del>';
-    else res+='<ins>+ '+esc(b[j++])+'</ins>';
-    res+='\n';
+    if(i<a.length&&a[i]===b[j]){rows.push([' ',a[i++]]);j++}
+    else if(j===b.length||i<a.length&&m[i+1][j]>=m[i][j+1])rows.push(['−',a[i++]]);
+    else rows.push(['+',b[j++]]);
   }
-  return res
+  return rows;
+}
+// Limit the comparison matrix to the edited region even for very long classes.
+export function lineChanges(before,after){
+  const lines=s=>s?s.replaceAll('\r\n','\n').replace(/\n$/,'').split('\n'):[];
+  const a=lines(before),b=lines(after);
+  let first=0,tail=0;
+  const common=Math.min(a.length,b.length);
+  while(first<common&&a[first]===b[first])first++;
+  while(tail<common-first&&a.at(-1-tail)===b.at(-1-tail))tail++;
+  const old=a.slice(first,a.length-tail),next=b.slice(first,b.length-tail);
+  const rows=old.length+next.length>12000?null:diffLines(old,next)??splitDiff(old,next);
+  return {a,b,first,tail,old,next,rows};
+}
+
+// For distant edits, align unique common lines before comparing the small gaps.
+function splitDiff(a,b){
+  function unique(lines){
+    const index=new Map();
+    lines.forEach((s,i)=>index.set(s,index.has(s)?-1:i));
+    return index;
+  }
+  const left=unique(a),right=unique(b),rows=[];
+  let start=0,other=0,budget=2000000;
+  for(let i=0;i<=a.length;i++){
+    const j=i===a.length?b.length:right.get(a[i]);
+    if(i<a.length&&(left.get(a[i])!==i||j===undefined||j<other))continue;
+    budget-=(i-start)*(j-other);
+    if(budget<0)return null;
+    if(i!==start||j!==other)rows.push(...diffLines(a.slice(start,i),b.slice(other,j)));
+    if(i<a.length)rows.push([' ',a[i]]);
+    start=i+1;other=j+1;
+  }
+  return rows;
+}
+
+export function compare(before,after){
+  const rows=diffLines(before.split('\n'),after.split('\n'));
+  if(!rows)return 'Confronta blocchi più brevi.';
+  return rows.map(([mark,line])=>{
+    const text=mark+' '+esc(line);
+    return (mark==='−'?'<del>'+text+'</del>':mark==='+'?'<ins>'+text+'</ins>':text)+'\n';
+  }).join('');
 }

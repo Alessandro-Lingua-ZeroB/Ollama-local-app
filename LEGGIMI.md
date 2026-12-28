@@ -10,9 +10,26 @@
 
 ## Workspace Dev
 
-Apri **Workspace Dev** dal menu laterale. Usa **Sfoglia** o incolla il percorso assoluto della cartella che contiene .git, poi premi **Apri progetto**. L'app richiede Git per Windows e una copia locale della repo. Non esegue clone, fetch, commit o push. Se una vecchia istanza è attiva, chiudila con Ctrl+C prima di riaprire Avvia.cmd.
+Apri **LamaDesk.exe** e scegli **Workspace Dev** dal menu laterale. Usa **Sfoglia** o incolla il percorso assoluto della cartella che contiene `.git`, poi premi **Apri progetto**. L'app richiede Git per Windows e una copia locale della repo. Non esegue clone, fetch, commit o push.
 
-### Primo esercizio
+### Dalla richiesta al test con l’agente locale
+
+1. La repo si apre sulla scheda **Agente**. Scegli un modello installato, ad esempio Qwen 2.5 Coder 7B o Qwen 3.5 4B. In **Istruzioni della repo** indica i vincoli del progetto e premi **Salva istruzioni**. Per esempio «Usa Java 8 e Oracle. Mantieni le API esistenti e non aggiungere dipendenze».
+2. Scrivi un obiettivo verificabile, ad esempio «In OrderService.java il totale è errato se manca lo sconto. Trattalo come zero e aggiungi un test di regressione». Premi **Crea piano** o **Ctrl+Invio**. Per partire da un errore, apri **Test**, esegui un comando o incolla un log ripulito e scegli **Correggi con l’agente**.
+3. La ricerca locale dà priorità ai file indicati e alle righe dello stack trace. Il modello riceve estratti dei sorgenti candidati per preparare il piano. Cambia i passaggi, controlla le fonti e scegli fino a sette file da usare per la proposta. Con **+** puoi aggiungerne altri all’elenco. Per indicare un punto preciso apri il file, posiziona il cursore sulla riga interessata e premi **Agente**.
+4. Premi **Prepara modifiche**. Il modello può proporre sostituzioni nei file selezionati e creare nuovi file. Se il formato o un blocco di codice sono errati, l’agente riprova una sola volta. Le righe numerate mostrano cosa cambia rispetto al disco. Se hai modificato il file nell’editor, espandi **Confronta con la tua bozza** per isolare il contributo del modello.
+5. Per ritoccare il codice usa **Modifica proposta** sul singolo file. **Aggiorna confronto** o **Ctrl+S** ricalcola le differenze e mantiene la selezione. **Annulla** o **Esc** abbandona il ritocco. Solo **Scrivi** salva i file spuntati, comprese le loro bozze. Gli altri restano in attesa.
+6. In **Test** controlla il comando, il percorso e il ramo prima di confermare. I test possono accedere alla rete ed eseguire il codice del progetto con i tuoi permessi. Se un test fallisce puoi riusare il log per una nuova correzione. **Git** mostra le differenze rispetto a HEAD e **Versioni** consente di ripristinare ogni scrittura confermata dopo un nuovo confronto.
+
+Se modifichi una bozza dopo aver generato la proposta, scarta la proposta e rigenerala sulla bozza aggiornata. Se cambi ramo, premi **Aggiorna**. Per riprendere una bozza o una proposta torna sul ramo originale e aggiorna la repo. Per iniziare sul nuovo ramo, riformula il piano. Un cambio di ramo tra il confronto e la scrittura o tra la conferma e l’avvio di un test interrompe l’operazione.
+
+Il piano corrente, le fonti scelte, il riepilogo delle verifiche e le istruzioni sono salvati per repo nell’archivio locale. **Nuova attività** sostituisce il piano corrente. Proposte in sospeso, bozze e log grezzi dell’agente restano in memoria durante la sessione. Se riapri un piano che usava un log, puoi allegarne un altro dalla scheda **Test**. I dati copiati nel testo di un piano o in una conversazione vengono salvati insieme a quel testo.
+
+### Completamento nell’editor
+
+Con un modello di completamento installato, ad esempio Qwen 2.5 Coder 1.5B Base, apri **File** e posiziona il cursore nel codice o seleziona il testo da sostituire. Usa **Completa** oppure **Ctrl+Invio**. Funziona anche **Ctrl+Spazio** quando il sistema inoltra la combinazione all’editor. **Tab** inserisce il suggerimento nella bozza, **Esc** lo scarta e **Ctrl+S** apre il confronto prima della scrittura.
+
+### Primo esercizio con l’assistente della chat
 
 1. Apri una classe o un componente dall'albero. Seleziona un metodo nell'editor. Aggiungi al contesto fino a sei altri file premendo + accanto al nome. I file selezionati compaiono sopra la conversazione.
 2. Scegli Qwen 3.5 4B. In **Istruzioni** puoi specificare ad esempio «Mantieni Java 8, SmartClient e Oracle. Rispetta le dipendenze in uso e la struttura dei test esistenti».
@@ -24,7 +41,9 @@ Apri **Workspace Dev** dal menu laterale. Usa **Sfoglia** o incolla il percorso 
 ### Ricerca, Git e strumenti
 
 - **Cerca** cerca nei sorgenti sul disco. Qwen3 Embedding 0.6B, se già installato, abilita l'indicizzazione facoltativa in memoria fino a 4.096 frammenti. L'indice dura nella sessione e va ricostruito dopo un aggiornamento. Le domande possono includere automaticamente estratti da altri file della stessa repo. Il contesto è limitato. I risultati e i riferimenti del modello vanno controllati.
-- **Git** mostra i candidati modificati, comprese le modifiche locali e i file nuovi. Seleziona un file per confrontarlo con HEAD. **Code review** usa il confronto selezionato o, senza selezione, estratti dei primi 10 file modificati. **Aggiorna** rilegge l'inventario dopo modifiche esterne.
+- **Git** confronta i file sul disco con l'ultimo commit. Il risultato include le modifiche in staging e quelle successive, i file nuovi e le eliminazioni. Le bozze aperte restano separate. Usa **Diff** per leggere un confronto e **Aggiorna** per rileggere il progetto dopo modifiche esterne.
+- Seleziona fino a otto file e premi **Rivedi con Ollama**. Il modello riceve solo le modifiche scelte, poche righe di contesto e le istruzioni configurate. Se vedi **Revisione parziale**, riduci la selezione o aumenta il contesto. In modalità **Code review** puoi anche fare domande sui diff scelti. Ogni domanda in questa modalità è indipendente dalla cronologia della chat.
+- **Vai alla riga** apre il sorgente. **Prepara correzione** porta la segnalazione nell'agente come obiettivo da verificare. Puoi modificarlo prima di creare il piano. Se il ramo, il commit o i file selezionati cambiano, ripeti la revisione. Per i file eliminati puoi consultare il diff. **Copia titolo** copia un suggerimento per il commit. Verifica sia le segnalazioni sia il titolo. La revisione resta in memoria durante la sessione. Se usi una segnalazione in un piano, verrà salvata con il piano.
 - **Dipendenze** legge fino a 80 manifest Maven, Gradle, npm, Python o .NET e fino a 250 voci per manifest. La vista è una stima statica delle dichiarazioni. Non risolve dipendenze transitive, profili o script dinamici.
 - **Test** propone i comandi riconosciuti sulla macchina, tra cui node --test, npm --offline test, mvn -o test, gradle --offline test, Python unittest e dotnet test --no-restore. Per Maven e Gradle serve il comando nel PATH. Non si installano strumenti o dipendenze. I test possono eseguire codice arbitrario del progetto con i permessi dell'utente, accedere alla rete e modificare altri file. Non sono isolati. Ogni avvio richiede conferma. Tempo massimo 120 secondi e ultimi 60.000 caratteri di output.
 - **IDE** esporta un file .code-workspace per la repo corrente. Aprilo da VS Code, quindi usa **Terminale → Esegui attività → LamaDesk · Piano locale**. L'attività avvia Claude Code tramite Ollama con il modello selezionato. Scegli Qwen 3.5 4B prima dell'esportazione. Il primo avvio può chiedere autorizzazioni. Rifiuta eventuali download sulla rete a consumo. Per Continue controlla il profilo locale con Qwen 3.5 4B per chat, edit e apply e Qwen 2.5 Coder 1.5B Base per autocomplete. Il workspace imposta la disattivazione della telemetria di Continue. Controlla anche le preferenze utente. I programmi esterni hanno autorizzazioni e impostazioni di rete proprie.
@@ -35,7 +54,7 @@ Vengono considerati fino a 12.000 percorsi con estensioni supportate e file UTF-
 
 Conversazione della repo (ultimi 80 messaggi), istruzioni, percorsi e copie dei file prima e dopo le scritture sono contenuti nell'archivio SQLite e nei backup, anche dopo aver chiuso il progetto. Per dati sensibili configura la password prima di iniziare. **Svuota chat** rimuove i messaggi della repo dal database corrente. La cronologia dei file e i backup restano disponibili. Il blocco automatico è sospeso mentre ci sono bozze o proposte da verificare. Proteggi la sessione Windows se ti allontani. Le proposte non confermate non sopravvivono alla chiusura della pagina.
 
-Per verificare le funzioni del workspace esegui `node test-work.mjs` nella cartella dell'app. Viene generata una repo temporanea sintetica. Il test copre anche il flusso dell'interfaccia con un DOM simulato. La prova reale `node test.mjs --real` chiede al modello installato anche una modifica strutturata di esempio.
+Per verificare il workspace esegui `node test-work.mjs`, `node test-agent.mjs` e `node test-git-review.mjs` nella cartella dell'app. Usano dati sintetici, una repo temporanea e un’interfaccia simulata. Per provare l’agente con Ollama usa `node test-agent.mjs --real` con Qwen 2.5 Coder 7B oppure `node test-agent.mjs --real --small` con Qwen 3.5 4B. Le due prove richiedono il modello già installato e la porta locale 11446 libera. Lanciane una alla volta. Il test verifica la revisione di una somma errata, controlla la correzione proposta prima di eseguirla e verifica il ripristino del file iniziale.
 
 ## Primo avvio e aggiornamenti
 

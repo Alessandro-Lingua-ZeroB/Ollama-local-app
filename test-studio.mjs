@@ -1,22 +1,29 @@
 // Client con DOM simulato. Tutte le operazioni su Git e SQLite passano dal server reale.
 import {developer,applyEdits} from './public/work.js';
 import assert from 'node:assert/strict';
-import {realpathSync} from 'node:fs';
+import {realpathSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {join} from 'node:path';
 export async function testStudio(base,root){
   const paths=new Map();
   class Element{
-    constructor(){this.value='';this.dataset={};this.scrollTop=0;this.selectionStart=this.selectionEnd=0}
+    constructor(){this.value=this.textContent='';this.dataset={};this.scrollTop=0;this.selectionStart=this.selectionEnd=0;this.classList={toggle(){}}}
     set innerHTML(html){
       this.html=html;
+      this.parts=[...html.matchAll(/data-part="(\d+)"/g)].map(m=>({dataset:{part:m[1]},checked:true}));
       for(const m of html.matchAll(/ id="(dw-[\w-]+)"/g))paths.set('#'+m[1],new Element());
     }
     get innerHTML(){return this.html}
     setSelectionRange(s,e){this.selectionStart=s;this.selectionEnd=e}
+    setRangeText(text,start,end){
+      this.value=this.value.slice(0,start)+text+this.value.slice(end);
+      this.setSelectionRange(start+text.length,start+text.length);
+    }
     querySelector(){return new Element()}
-    querySelectorAll(){return []}
+    querySelectorAll(selector){return selector==='input[data-part]'?this.parts:[]}
     focus(){document.activeElement=this}
     select(){this.setSelectionRange(0,this.value.length)}
     addEventListener(){}
+    setAttribute(){}
     showModal(){this.open=true}
     close(){this.open=false}
   }
@@ -28,13 +35,38 @@ export async function testStudio(base,root){
     const resp=await fetch(base+url,{method:'POST',headers:{'X-LamaDesk':'1','Content-Type':'application/json'},body:JSON.stringify(data),signal});
     if(!resp.ok)throw Error((await resp.json()).error);return resp
   };
-  let error,exported;
-  const studio=developer({api,desk:async(op,args)=>(await api('/desk',{op,...args})).json(),models:()=>[{installed:true,id:'qwen3.5:4b',name:'Qwen'}],settings:()=>({ctx:4096}),generate:async(m,q,s,each,opts)=>{
+  let error,exported,copied,externalChange=false;
+  const studio=developer({api,desk:async(op,args)=>(await api('/desk',{op,...args})).json(),models:()=>[{installed:true,id:'qwen3.5:4b',name:'Qwen'},{installed:true,id:'fim',mode:'complete',name:'Coder'}],settings:()=>({ctx:4096}),generate:async(m,q,s,each,opts)=>{
+    if(opts.mode==='complete'){
+      assert.equal(m,'fim');assert.match(q,/demo = <CURSOR>;/);
+      return {output:'42'};
+    }
     assert.match(q,/const demo = 2/);
+    if(opts.workspaceReview){
+      assert.match(q,/\[1\] \+ const demo = 2/);
+      assert.doesNotMatch(q,/quercia|example-test-value|bozza locale|pom.xml|note.md/);
+      assert.ok(!opts.history);
+      if(externalChange)writeFileSync(join(root,'main.js'),'modifica esterna');
+      return {output:JSON.stringify({subject:'Aggiorna demo',findings:[{ref:1,problem:'Valore inatteso',fix:'Controlla il valore',severity:'alta'}]})};
+    }
+    if(opts.system?.includes('Esamina il diff git')){
+      assert.deepEqual(opts.history,[]);
+      assert.doesNotMatch(q,/quercia|example-test-value|bozza locale|pom.xml|note.md|Percorsi/);
+      return {output:'Solo il diff selezionato'};
+    }
+    if(opts.workspacePlan){
+      assert.doesNotMatch(q,/example-test-value/);
+      const source=Number(q.match(/\[(\d+)\] main\.js/)[1]);
+      return {output:JSON.stringify({steps:['Modifica demo'],sources:[source,1000],check:'Test del valore'})};
+    }
+    if(opts.workspaceEdit&&!opts.history){
+      assert.match(q,/Aggiorna la costante/);
+      return {output:JSON.stringify({edits:[{file:'main.js',before:'demo = 2',after:'demo = 3'},{file:'change.md',before:'',after:'Prima versione'}]})}
+    }
     if(!opts.workspaceEdit)return {output:'Piano: aggiornare demo'};
     assert.match(opts.history.at(-1).content,/Piano/);
     return {output:JSON.stringify({edits:[{file:'main.js',before:'demo = 2',after:'demo = 4'}]})}
-  },enqueue:(name,fn)=>{const ac=new AbortController();fn(ac.signal);return {ac}},toast:e=>error=e,download:body=>exported=JSON.parse(body)});
+  },enqueue:(name,fn)=>{const ac=new AbortController();fn(ac.signal);return {ac}},toast:e=>error=e,copy:s=>copied=s,download:body=>exported=JSON.parse(body)});
   const wait=async cond=>{
     for(let i=0;i<500;i++){
       if(error)throw Error(error);
@@ -46,11 +78,148 @@ export async function testStudio(base,root){
   studio.show();$('root').value=root;await $('start').onsubmit({preventDefault(){}});
   assert.ok($('folders')?.innerHTML.includes('main.js'),error);
   const event=(w,value='')=>({target:{closest:()=>({dataset:{w,value}})},stopPropagation(){}});
-  const click=async(a,v)=>{paths.get('#developer').onclick(event(a,v));await wait(()=>!studio.hasDraft()||paths.get('#developer').html.includes('Risposta pronta')||$('review').open)};
+  const click=async(a,v)=>{
+    await paths.get('#developer').onclick(event(a,v));
+    if(error){const message=error;error=null;throw Error(message)}
+  };
+  const review=(a,v)=>$('review').onclick(event(a,v));
+  const type=text=>{$('editor').value=text;$('editor').oninput()};
+  const disk=()=>readFileSync(join(root,'main.js'),'utf8');
+  const original=disk(),draft=original+'// bozza locale\n';
+  assert.match($('main').innerHTML,/Crea piano/);
+  await click('open','note.md');
+  await click('view','Git');
+  await click('gitAll');
+  assert.match($('main').innerHTML,/4 file selezionati/);
+  await click('gitClear');
+  await assert.rejects(click('inspectGit'),/Seleziona/);
+  await click('gitSelect','main.js');
+  await click('git','main.js');
+  assert.match($('main').innerHTML,/const demo = 1/);
+  await click('ask');
+  assert.match($('ai').innerHTML,/Solo il diff selezionato/);
+  externalChange=true;
+  await assert.rejects(click('inspectGit'),/cambiato/);
+  assert.doesNotMatch($('main').innerHTML,/Prepara correzione/);
+  writeFileSync(join(root,'main.js'),original);externalChange=false;
+  await click('inspectGit');
+  assert.match($('main').innerHTML,/Valore inatteso/);
+  assert.doesNotMatch($('main').innerHTML,/dw-progress/);
+  assert.match(paths.get('#developer').innerHTML,/1 segnalazione<\/span>/);
+  assert.match($('main').innerHTML,/main.js · riga 1/);
+  await click('copySubject');
+  assert.equal(copied,'Aggiorna demo');
+  await click('gotoFinding','0');
+  assert.equal($('editor').value,original);assert.equal($('editor').selectionStart,0);
+  type(draft);
+  await click('view','Git');
+  await assert.rejects(click('fixFinding','0'),/bozza/);
+  await click('open','main.js');
+  assert.equal($('editor').value,draft);type(original);
+  await click('view','Git');
+  await click('fixFinding','0');
+  assert.match($('goal').value,/main.js:1/);assert.match($('goal').value,/Valore inatteso/);
+  assert.equal(disk(),original);
+  await click('planTask');assert.match($('main').innerHTML,/Modifica demo/);
+  writeFileSync(join(root,'main.js'),'modificato dopo il piano');
+  await assert.rejects(click('draftTask'),/cambiato/);
+  writeFileSync(join(root,'main.js'),original);
+  await click('resetTask');
+  await click('view','Git');
+  await click('inspectGit');
+  writeFileSync(join(root,'main.js'),'seconda modifica esterna');
+  await assert.rejects(click('fixFinding','0'),/cambiato/);
+  assert.doesNotMatch($('main').innerHTML,/Valore inatteso/);
+  writeFileSync(join(root,'main.js'),original);
+  await click('refresh');
+  await click('view','Agente');
+  await click('open','main.js');
+  type(draft);assert.ok(studio.hasDraft());
+  type(original);assert.ok(!studio.hasDraft());
+  type(draft);$('editor').setSelectionRange(draft.length,draft.length);await click('toAgent');
+  $('goal').value='Porta demo a 3 in main.js';$('goal').oninput();
+  await click('planTask');
+  assert.match($('main').innerHTML,/Modifica demo/);
+  $('steps').value='Aggiorna la costante demo a 3';$('steps').oninput();
+  await studio.saved();
+  const workspaceId=(await (await api('/desk',{op:'list'})).json()).rows.find(([key])=>key.startsWith('workspace:'))[0];
+  const stored=async()=> (await (await api('/desk',{op:'read',id:workspaceId})).json()).item;
+  assert.deepEqual((await stored()).task.steps,['Aggiorna la costante demo a 3']);
+  await click('draftTask');await wait(()=>$('review').open);
+  assert.match($('review').innerHTML,/demo = 3/);
+  assert.match($('review').innerHTML,/Confronta con la tua bozza/);
+  assert.match($('review').innerHTML,/bozza locale/);
+  assert.equal($('review').parts.length,2);
+  $('review').parts[0].checked=false;$('review').onchange();
+  await review('adjust','1');
+  assert.equal($('patch').value,'Prima versione');
+  $('patch').value='password = "example-test-value"';
+  await review('update');
+  assert.match($('patch-status').textContent,/sensibile/);
+  assert.ok(!$('patch').readOnly);
+  $('patch').value='Seconda versione <b>';
+  await review('update');
+  assert.match($('review').innerHTML,/Seconda versione &lt;b&gt;/);
+  assert.equal($('review').parts[0].checked,false);
+  assert.doesNotMatch(JSON.stringify(await stored()),/Seconda versione|bozza locale/);
+  assert.ok(!existsSync(join(root,'change.md')));
+  await review('apply');
+  assert.equal(disk(),original);
+  assert.equal(readFileSync(join(root,'change.md'),'utf8'),'Seconda versione <b>');
+  assert.match($('main').innerHTML,/Scritti su disco/);
+  assert.match($('main').innerHTML,/Proposta pronta/);
+  await click('proposed');
+  assert.equal($('review').parts.length,0);
+  assert.doesNotMatch($('review').innerHTML,/change.md/);
+  await review('adjust','0');
+  $('patch').value='Annulla questo ritocco';
+  await review('back');
+  assert.doesNotMatch($('review').innerHTML,/Annulla questo/);
+  await review('cancel');
+  await click('open','main.js');
+  assert.equal($('editor').value,draft);
+  type(draft+'// modificata dopo il confronto');
+  await assert.rejects(click('proposed'),/Bozza cambiata/);
+  assert.ok(!$('review').open);
+  assert.equal(disk(),original);
+  type(original);
+  await click('noProposal');
+  await click('resetTask');
+  await click('view','Test');
+  $('log').oninput({target:{value:'Errore simulato in main.js:1 · log di sessione 927'}});
+  await click('fixTest');
+  await wait(()=>$('main').innerHTML.includes('Includi il log della sessione'));
+  await click('planTask');
+  await click('exit');
+  $('root').value=root;await $('start').onsubmit({preventDefault(){}});
+  assert.match($('main').innerHTML,/log originale/);
+  assert.doesNotMatch($('main').innerHTML,/log di sessione 927/);
+  await click('view','Test');
+  assert.equal($('log').value,'');
+  $('log').oninput({target:{value:'Nuovo log in main.js:1'}});
+  await click('view','Agente');
+  await click('attachLog');
+  assert.match($('main').innerHTML,/Prepara modifiche/);
+  await click('resetTask');
+  assert.ok(!(await stored()).task);
   await click('open','main.js');
   assert.match($('editor').value,/demo = 2/);
   assert.equal(document.activeElement,$('editor'));
   assert.equal($('editor').selectionStart,0);
+  $('editor').setSelectionRange(13,14);
+  await click('complete');
+  assert.match($('completion').innerHTML,/42/);
+  assert.match($('editor').value,/demo = 2/);
+  await click('dropSuggestion');assert.equal($('completion').hidden,true);
+  const key=(key,ctrlKey=false)=>$('editor').onkeydown({key,ctrlKey,preventDefault(){}});
+  key('Enter',true);
+  await wait(()=>$('completion').innerHTML?.includes('42'));
+  key('Tab');
+  assert.match($('editor').value,/demo = 42/);assert.ok(studio.hasDraft());
+  assert.match(readFileSync(join(root,'main.js'),'utf8'),/demo = 2/);
+  globalThis.confirm=()=>true;
+  try{await click('discard')}finally{delete globalThis.confirm}
+  assert.match($('editor').value,/demo = 2/);assert.ok(!studio.hasDraft());
   assert.equal(studio.focusFilter(),true);
   assert.equal(document.activeElement,$('filter'));
   $('editor').setSelectionRange(2,5);
@@ -64,9 +233,9 @@ export async function testStudio(base,root){
   $('mode').onchange({target:{value:'plan'}});$('question').oninput({target:{value:'Porta demo a 4'}});
   await click('ask');assert.match($('ai').innerHTML,/Piano/);
   await click('ask');assert.match($('ai').innerHTML,/Proposta da verificare/);
-  paths.get('#developer').onclick(event('proposed'));await wait(()=>$('review').open);
+  await click('proposed');await wait(()=>$('review').open);
   assert.match($('review').innerHTML,/demo = 4/);
-  $('review').onclick(event('apply'));await wait(()=>!studio.hasDraft());
+  await review('apply');await wait(()=>!studio.hasDraft());
   assert.match($('editor').value,/demo = 4/);
   await click('view','Versioni');assert.match($('main').innerHTML,/main.js/);
   await click('view','IDE');await click('vscode');

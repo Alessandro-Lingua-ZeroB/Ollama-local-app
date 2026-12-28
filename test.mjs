@@ -78,6 +78,10 @@ try{
     assert.equal((await audio.json()).text,'ok');
     assert.equal((await post({model, image:'abc',text:'descrivi'})).status,200);
     assert.deepEqual(calls.findLast(([url])=>url==='/api/chat')[1].messages.at(-1).images,['abc']);
+    assert.equal((await post({model,text:'diff',workspaceReview:true})).status,200);
+    const review=calls.findLast(([url])=>url==='/api/chat')[1];
+    assert.deepEqual(review.format.properties.findings.items.required,['ref','severity','problem','fix']);
+    assert.equal(review.options.num_predict,1100);
   }
   if(real){
     const changes=await post({model,workspaceEdit:true,think:false,temp:0,text:'Return exactly one edit for file main.js replacing the unique text "const n = 1;" with "const n = 2;".'});

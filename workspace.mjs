@@ -4,6 +4,8 @@ import os from 'node:os';
 import {randomUUID,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {fail} from './vault.mjs';
+import {identifiers,rankChunk} from './public/agent.js';
+import {reviewLimit} from './public/git-review.js';
 
 const win=process.platform==='win32';
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -117,6 +119,16 @@ try {
     fail('Impossibile aprire la finestra di Windows. Incolla il percorso della cartella Git.',422);
   }
 }
+function currentBranch(root,head){
+  return git(root,['symbolic-ref','-q','--short','HEAD'],undefined,[0,1]).toString().trim()||
+    (head??git(root,['rev-parse','--verify','-q','HEAD'],undefined,[0,1]).toString().trim()).slice(0,9);
+}
+function checkedBranch(r,expected=r.branch){
+  const branch=currentBranch(r.root);
+  if(branch!==r.branch||branch!==expected)fail('Ramo Git cambiato. Aggiorna la repo e verifica di nuovo l’operazione.',409);
+  return branch;
+}
+const headOf=root=>git(root,['rev-parse','--verify','-q','HEAD'],undefined,[0,1]).toString().trim();
 function inventory(r){
   const root=r.root;
   const names=[...new Set(split(git(root,['ls-files','-coz','--exclude-standard'])).filter(allowed))].sort();
@@ -125,27 +137,52 @@ function inventory(r){
   r.allowed=new Set(r.files);
   const changes=new Map();
   for(const l of split(git(root,['ls-files','-tmzd','--deduplicate']))){
-    const f=l.slice(2);if(r.allowed.has(f))changes.set(f,l[0]==='R'?'D':'M');
+    const f=l.slice(2);if(r.allowed.has(f)&&changes.get(f)!=='D')changes.set(f,l[0]==='R'?'D':'M');
   }
-  const head=git(root,['rev-parse','--verify','-q','HEAD'],undefined,[0,1]).toString().trim();
-  if(head)for(const entry of split(git(root,['diff-index','--cached','--name-only','--no-renames','-z',head,'--']))){
-    if(allowed(entry)&&!skip.has(entry))changes.set(entry,r.allowed.has(entry)?'M':'D')
+  const head=headOf(root);
+  const staged=head?split(git(root,['diff-index','--cached','--name-status','--no-renames','-z',head,'--'])):[];
+  const excluded=ignored(root,staged.filter((f,i)=>i%2&&allowed(f)&&!r.allowed.has(f)));
+  for(let i=0;i<staged.length;i+=2){
+    const state=staged[i],file=staged[i+1];
+    if(!allowed(file)||excluded.has(file)||(!r.allowed.has(file)&&state!=='D'))continue;
+    if(state==='A'&&changes.get(file)==='D')changes.delete(file);
+    else if(changes.get(file)!=='D')changes.set(file,state==='A'||state==='D'?state:'M');
   }
-  const untracked=split(git(root,['ls-files','-oz','--exclude-standard']));
-  for(const f of head?untracked:r.files)if(r.allowed.has(f))changes.set(f,'A');
-  r.head=head;
-  const branch=git(root,['symbolic-ref','-q','--short','HEAD'],undefined,[0,1]).toString().trim()||head.slice(0,9);
-  return {id:r.id,name:path.basename(root),root,branch,files:r.files,limited:names.length>12000,changes:[...changes].map(([file,state])=>({file,state})),tests:testList(r).map(([id,label])=>({id,label}))}
+  if(head){
+    for(const f of split(git(root,['ls-files','-oz','--exclude-standard'])))if(r.allowed.has(f))changes.set(f,changes.get(f)==='D'?'M':'A');
+  }else{
+    for(const f of r.files)if(changes.get(f)!=='D')changes.set(f,'A');else changes.delete(f);
+  }
+  r.files=r.files.filter(f=>changes.get(f)!=='D');
+  r.head=head;r.changes=changes;
+  const branch=r.branch=currentBranch(root,head);
+  return {id:r.id,name:path.basename(root),root,branch,head,files:r.files,limited:names.length>12000,changes:[...changes].map(([file,state])=>({file,state})),tests:testList(r).map(([id,label])=>({id,label}))}
 }
-function change(r,file){
-  if(!allowed(file)||ignored(r.root,[file]).size)fail('Percorso escluso.');
-  const head=r.head?git(r.root,['ls-tree','-z',r.head,'--',file]).toString():'';
-  const oid=head.match(/^100(?:644|755) blob ([a-f0-9]{40,64})\t/)?.[1];
-  if(!oid&&!r.allowed.has(file))fail('File assente.');
-  if(oid&&Number(git(r.root,['cat-file','-s',oid]).toString())>maxFile)fail('Versione troppo grande.');
-  const before=oid?decode(git(r.root,['cat-file','blob',oid])):'';
-  const after=r.allowed.has(file)&&fs.existsSync(locate(r.root,file,true))?read(r.root,file).text:'';
-  return {file,before,after}
+// The index can contain a third version. Compare the working tree directly to the pinned commit.
+function gitChanges(r,{files,branch,head,hashes}){
+  if(!Array.isArray(files)||!files.length||files.length>reviewLimit||new Set(files).size!==files.length||
+    files.some(file=>!r.changes.has(file))||ignored(r.root,files).size)fail('Selezione Git non valida o esclusa. Aggiorna la repo.');
+  checkedBranch(r,branch);
+  if(r.head!==headOf(r.root)||head!==r.head)fail('HEAD è cambiato. Aggiorna la repo e ripeti la revisione.',409);
+  if(hashes!==undefined&&(!Array.isArray(hashes)||hashes.length!==files.length))fail('Revisione non valida.');
+  const entries=new Map();
+  if(!hashes&&head)for(const line of split(git(r.root,['ls-tree','-lz',head,'--',...files]))){
+    const [meta,file]=line.split('\t'),[mode,type,oid,size]=meta.split(/\s+/);
+    if(!/^100(?:644|755)$/.test(mode)||type!=='blob'||!(Number(size)<=maxFile))fail('Versione Git esclusa o troppo grande per '+file);
+    entries.set(file,oid);
+  }
+  const result=files.map((file,i)=>{
+    try{
+      const disk=fs.existsSync(locate(r.root,file,true))?read(r.root,file):null;
+      const hash=disk?.hash??null;
+      if((!disk)!==(r.changes.get(file)==='D')||hashes&&hashes[i]!==hash)fail('File cambiato. Aggiorna la repo e ripeti la revisione.',409);
+      if(hashes)return;
+      const oid=entries.get(file);
+      const before=oid?decode(git(r.root,['cat-file','blob',oid])):'';
+      return {file,before,after:disk?.text??'',hash};
+    }catch(e){if(e.status)fail(file+' · '+e.message,e.status);throw e}
+  });
+  return hashes?{valid:true}:result
 }
 function dependencies(r){
   const manifests=r.files.filter(f=>/(^|\/)(pom.xml|package.json|build.gradle(?:\.kts)?|settings.gradle(?:\.kts)?|requirements.txt|pyproject.toml|[^/]+\.csproj)$/.test(f));
@@ -168,8 +205,9 @@ function dependencies(r){
     return {file,deps:deps.slice(0,250)}
   })
 }
-function chunks(r,query,start=0){
-  const terms=[...new Set((query||'').toLowerCase().match(/[\p{L}\d_]{3,}/gu)||[])].slice(0,24);
+function chunks(r,query,start=0,onePerFile=false){
+  const terms=identifiers(query);
+  if(query.trim()&&!terms.length)return {rows:[],next:null,skipped:0};
   let bytes=0,i=start,skipped=0,rows=[];
   for(;i<r.files.length&&i<start+450&&bytes<5e6&&rows.length<4500;i++){
     const file=r.files[i];let src;
@@ -180,12 +218,20 @@ function chunks(r,query,start=0){
       const line=n+1;let text='';
       while(n<lines.length&&text.length<1150)text+=lines[n++].slice(0,1500)+'\n';
       if(!text.trim())continue;
-      const body=text.toLowerCase(),name=file.toLowerCase(),score=terms.reduce((a,t)=>a+(name.includes(t)?3:0)+(body.includes(t)?1:0),0);
-      if(!terms.length||score)rows.push({file,line,text,score,hash:src.hash});
+      const {score,relativeLine}=rankChunk(file,text,terms);
+      if(!terms.length||score)rows.push({file,line:line+relativeLine,start:line,text,score,hash:src.hash});
       if(rows.length>=4500)break
     }
   }
-  return {rows:terms.length?rows.sort((a,b)=>b.score-a.score).slice(0,18):rows,next:i<r.files.length?i:null,skipped}
+  if(terms.length){
+    rows.sort((a,b)=>b.score-a.score);
+    if(onePerFile){
+      const seen=new Set();
+      rows=rows.filter(x=>!seen.has(x.file)&&seen.add(x.file));
+    }
+    rows=rows.slice(0,18);
+  }
+  return {rows,next:i<r.files.length?i:null,skipped}
 }
 
 function executable(name){
@@ -317,15 +363,17 @@ export function createWorkspace(){
       if(!r.allowed.has(d.file)||ignored(r.root,[d.file]).size)fail('File escluso.');
       return read(r.root,d.file)
     }
-    if(d.op==='diff')return change(r,d.file);
+    if(d.op==='diff')return gitChanges(r,{files:[d.file],branch:d.branch,head:d.head??r.head})[0];
+    if(d.op==='gitReview')return gitChanges(r,d);
     if(d.op==='deps'){inventory(r);return dependencies(r)}
     if(d.op==='search'){
       const offset=Number.isInteger(d.offset)&&d.offset>=0?d.offset:0;
       if(!offset){const skip=ignored(r.root,r.files);r.files=r.files.filter(f=>!skip.has(f));r.allowed=new Set(r.files)}
-      return chunks(r,String(d.q||''),offset)
+      return chunks(r,String(d.q||''),offset,d.onePerFile===true)
     }
     if(d.op==='history')return vault.revisions(r.root,token);
     if(d.op==='preview'||d.op==='undo'){
+      const branch=checkedBranch(r,d.branch);
       let list=d.list;
       if(d.op==='undo'){
         const log=vault.run({op:'read',id:'revision:'+d.rev},token).item;
@@ -334,24 +382,33 @@ export function createWorkspace(){
       }
       const files=values(r,list,d.op==='undo');
       if(!files.length)fail('Nessuna variazione.');
-      r.pending={key:randomUUID(),files,undo:d.op==='undo'?d.rev:'',until:Date.now()+600000};
+      r.pending={key:randomUUID(),branch,files,undo:d.op==='undo'?d.rev:'',until:Date.now()+600000};
       return {key:r.pending.key,files}
     }
     if(d.op==='apply'){
       const p=r.pending;r.pending=null;
       if(!p||p.key!==d.key||p.until<Date.now()||d.confirm!==true||r.running)fail('Anteprima scaduta, test attivo o conferma assente.',409);
-      const files=values(r,p.files.map(x=>({file:x.file,hash:x.hash,text:x.after})),!!p.undo);
+      checkedBranch(r,p.branch);
+      let selected=p.files;
+      if(d.files!==undefined){
+        if(p.undo||!Array.isArray(d.files)||!d.files.length)fail('Selezione non valida.');
+        selected=p.files.filter(x=>d.files.includes(x.file));
+        if(selected.length!==d.files.length)fail('File non presente nel confronto o duplicato.');
+      }
+      const files=values(r,selected.map(x=>({file:x.file,hash:x.hash,text:x.after})),!!p.undo);
       return commit(r,files,vault,token,p.undo)
     }
     if(d.op==='prepareTest'){
       const command=testList(r).find(x=>x[0]===d.test);
       if(!command)fail('Test non disponibile.');
-      r.test={key:randomUUID(),command,until:Date.now()+90000};
-      return {key:r.test.key,label:command[1]}
+      const branch=checkedBranch(r,d.branch);
+      r.test={key:randomUUID(),command,branch,until:Date.now()+90000};
+      return {key:r.test.key,label:command[1],branch}
     }
     if(d.op==='test'){
       const t=r.test;r.test=null;
       if(!t||d.confirm!==true||t.key!==d.key||Date.now()>t.until)fail('Conferma scaduta o assente.',403);
+      checkedBranch(r,t.branch);
       return runTest(r,t.command,signal)
     }
     fail('Operazione non disponibile.')

@@ -36,4 +36,8 @@ assert.equal(recent.length,5);
 assert.deepEqual(recent[0],{root:'/repo/3',name:'Altro',branch:'test'});
 assert.equal(new Set(recent.map(x=>x.root)).size,5);
 assert.ok(!recent.some(x=>'messages' in x));
+const oldRoot={root:'c:/workspace/calcoli/',name:'calcoli',branch:'main'};
+const newRoot={root:'C:\\workspace\\Calcoli',name:'Calcoli',branch:'feature'};
+assert.deepEqual(keepRecent([oldRoot],newRoot),[newRoot]);
+assert.equal(keepRecent([{root:'/repo/Test'}],{root:'/repo/test'}).length,2);
 console.log('OK · ricerca, ordinamento, allegati, compatibilità, progetti recenti');

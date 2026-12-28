@@ -1,5 +1,7 @@
 import {hardware,memoryManager,insertion} from './performance.mjs';
 import {createWorkspace,editSchema} from './workspace.mjs';
+import {planSchema} from './public/agent.js';
+import {reviewSchema} from './public/git-review.js';
 import {createVault,helper} from './vault.mjs';
 import {readdirSync} from 'node:fs';
 import {homedir,cpus} from 'node:os';
@@ -29,6 +31,8 @@ const host = '127.0.0.1';
 const port = 3210;
 const address = 'http://' + host + ':' + port;
 const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/css'],
+  '/agent.js':['agent.js','text/javascript'],'/agent-ui.js':['agent-ui.js','text/javascript'],'/agent.css':['agent.css','text/css'],
+  '/git-review.js':['git-review.js','text/javascript'],
   '/guide.js':['guide.js','text/javascript'],'/studio.css':['studio.css','text/css'],
   '/work.js':['work.js','text/javascript'],'/work.css':['work.css','text/css'],
   '/extra.css':['extra.css','text/css'],'/render.js':['render.js','text/javascript'],'/sw.js':['sw.js','text/javascript'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],'/app.js':['app.js','text/javascript'], '/art.js':['art.js','text/javascript'],
@@ -194,6 +198,8 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
       if(!caps.includes('completion'))fail('Questo modello non supporta la generazione di testo.');
       const payload={model,options,stream:true,keep_alive:'5m'};
       if(data.workspaceEdit===true){payload.format=editSchema;options.num_predict=4096}
+      else if(data.workspacePlan===true){payload.format=planSchema;options.num_predict=800}
+      else if(data.workspaceReview===true){payload.format=reviewSchema;options.num_predict=1100}
       if(caps.includes('thinking'))payload.think=!!data.think;
       let path='/api/chat';
       if(data.mode==='complete'){

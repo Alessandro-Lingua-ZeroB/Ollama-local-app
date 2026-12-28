@@ -69,5 +69,7 @@ export function alternatives(pool,text,files) {
 }
 
 export function keepRecent(list,{root,name,branch}) {
-  return [{root,name,branch},...list.filter(item=>item.root!==root)].slice(0,5);
+  const key=path=>/^[a-z]:[\\/]/i.test(path)?path.replaceAll('/','\\').replace(/\\+$/,'').toLowerCase():path;
+  const current=key(root);
+  return [{root,name,branch},...list.filter(item=>key(item.root)!==current)].slice(0,5);
 }
