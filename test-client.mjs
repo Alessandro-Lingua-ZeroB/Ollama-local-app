@@ -39,7 +39,11 @@ const root='http://127.0.0.1:'+server.address().port;
 const requests=[];
 globalThis.fetch=async(path,opt)=>{
  if(path==='/status')return Response.json({models:[{name:model,size:3e9,caps:['completion','vision']},{name:'ministral-3:3b',size:3e9,caps:['completion']}],version:'test'});
- if(path==='/desk')return nativeFetch(root+path,opt);
+ if(path==='/desk'){
+   const data=JSON.parse(opt.body);
+   if(data.op==='stats'&&data.hardware)return Response.json({cpuName:'Prova',adapters:[],total:32*2**30,free:16*2**30,logical:12});
+   return nativeFetch(root+path,opt);
+ }
  assert.equal(path,'/ask');requests.push(JSON.parse(opt.body));await delay(60);
  return new Response('{"message":{"content":"<script>test</script>"},"done":true}\n',{headers:{'Content-Type':'application/x-ndjson'}});
 };
@@ -65,6 +69,27 @@ try{
  assert.equal(element('#overview').hidden,false);
  await click('home');
  assert.match(element('#grid').innerHTML,/Apri chat/);
+ assert.match(element('#stats').innerHTML,/286 famiglie/);
+ assert.match(element('#advisor').innerHTML,/Profili PC/);
+ await click('mc-presets');
+ assert.match(element('#modal').innerHTML,/CPU con ampia RAM/);
+ await click('mc-apply','eco');
+ assert.equal((await read('prefs:main')).ctx,2048);
+ assert.equal((await read('prefs:main')).profile,'eco');
+ await click('mc-undo');
+ assert.equal((await read('prefs:main')).ctx,4096);
+ assert.equal((await read('prefs:main')).profile,'balanced');
+ await click('close');
+ element('#query').value='llama3.2';element('#query').oninput();
+ assert.match(element('#grid').innerHTML,/63 tag/);
+ await click('mc-tags','llama3.2');
+ assert.match(element('#mcRows').innerHTML,/llama3.2:1b/);
+ element('#mcTagSearch').value='q6_K';element('#mcTagSearch').oninput();
+ assert.match(element('#mcRows').innerHTML,/1b-instruct-q6_K/);
+ assert.doesNotMatch(element('#mcRows').innerHTML,/llama3.2:latest/);
+ await click('install','llama3.2:1b');
+ assert.match(element('#modal').innerHTML,/Rete a consumo attiva/);
+ await click('close');await click('clearFilters');
  assert.equal((await read('chat:old')).messages[0].files[0].id,'pic');
  assert.equal(atob((await read('file:pic')).data),'documento');
  await click('activity','vision');

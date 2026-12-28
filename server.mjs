@@ -1,4 +1,7 @@
 import {hardware,memoryManager,insertion} from './performance.mjs';
+import {localName} from './public/model-id.js';
+import {fetchRegistry} from './registry.mjs';
+import {snapshot} from './public/registry.js';
 import {createWorkspace,editSchema} from './workspace.mjs';
 import {planSchema} from './public/agent.js';
 import {reviewSchema} from './public/git-review.js';
@@ -34,6 +37,9 @@ const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/c
   '/agent.js':['agent.js','text/javascript'],'/agent-ui.js':['agent-ui.js','text/javascript'],'/agent.css':['agent.css','text/css'],
   '/git-review.js':['git-review.js','text/javascript'],
   '/start.js':['start.js','text/javascript'],'/start.css':['start.css','text/css'],
+  '/registry.js':['registry.js','text/javascript'],'/model-id.js':['model-id.js','text/javascript'],
+  '/catalog.js':['catalog.js','text/javascript'],'/sizing.js':['sizing.js','text/javascript'],
+  '/explorer.js':['explorer.js','text/javascript'],'/explorer.css':['explorer.css','text/css'],
   '/editor.js':['editor.js','text/javascript'],
   '/guide.js':['guide.js','text/javascript'],'/studio.css':['studio.css','text/css'],
   '/work.js':['work.js','text/javascript'],'/work.css':['work.css','text/css'],
@@ -41,13 +47,13 @@ const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/c
   '/lama.svg':['lama.svg','image/svg+xml']};
 const fail = (message,status=400) => { throw Object.assign(new Error(message), {status}) };
 const bounded = (n,min,max,def)=>Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;
-const localName = name => typeof name==='string' && /^[a-z0-9][a-z0-9_.-]*(:[a-z0-9_.-]+)?$/i.test(name)
-  && !/(^|[-.:])cloud($|[-.:])/i.test(name);
+const cloudOnly=new Set(snapshot.filter(f=>f.tags.every(t=>t[3]?.includes('c'))).map(f=>f.name));
 const local = m => !m.remote_model && !m.remote_host && !m.remote && m.details?.family !== 'cloud';
 
 export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
   let vault;
   const manage=memoryManager();
+  const metadata=new Map();
   const work=createWorkspace();
   const store=()=>vault??=createVault(folder);
   const base='http://127.0.0.1:'+Number(apiPort);
@@ -100,12 +106,30 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
       if(req.method==='GET' && req.url==='/status'){
         store().guard(token);
         const [installed,ps,v]=await Promise.all([tags(),json('/api/ps',undefined,4000),json('/api/version',undefined,4000)]);
-        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.map(m=>{
+        // Older versions omit capabilities in /tags. Inspect missing ones locally,
+        // with bounded parallelism and a cache tied to this exact digest.
+        const pending=installed.filter(m=>!m.capabilities?.length);
+        const inspect=async()=>{
+          while(pending.length){
+            const m=pending.shift();
+            let detail=m.digest&&metadata.get(m.digest);
+            if(!detail){
+              const info=await json('/api/show',{model:m.name},4500).catch(()=>null);
+              if(!info)continue;
+              const key=info.model_info?.['general.architecture'];
+              detail={caps:info.capabilities,remote:!local(info),context:info.model_info?.[key+'.context_length']};
+              if(m.digest)metadata.set(m.digest,detail);
+            }
+            m.capabilities=detail.caps;m.remote=detail.remote;m.context=detail.context;
+          }
+        };
+        await Promise.all(Array.from({length:Math.min(3,pending.length)},inspect));
+        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.filter(local).map(m=>{
           const p=ps.models.find(p=>p.name===m.name || p.digest && p.digest===m.digest);
-          return {name:m.name,digest:m.digest,size:m.size,caps:m.capabilities,ram:p?.size||0,vram:p?.size_vram||0};
+          return {name:m.name,digest:m.digest,size:m.size,caps:m.capabilities,context:m.context,quant:m.details?.quantization_level,ram:p?.size||0,vram:p?.size_vram||0};
         })});
       }
-      if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work'].includes(req.url)) fail('Percorso non disponibile.',404);
+      if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work','/registry'].includes(req.url)) fail('Percorso non disponibile.',404);
       if(req.headers['content-type']!=='application/json' || req.headers['x-lamadesk']!=='1') fail('Richiesta non valida.',403);
       const parts=[]; let bytes=0;
       for await (const chunk of req){ bytes+=chunk.length; if(bytes>(req.url==='/desk'?350:96)*1024*1024)fail('Allegato troppo grande.',413);parts.push(chunk); }
@@ -131,6 +155,11 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         }catch(e){if(e.status)throw e;fail('Errore di archivio locale. Controlla spazio e permessi.',500)}
       }
       store().guard(token);
+      if(req.url==='/registry'){
+        const prefs=await store().run({op:'read',id:'prefs:main'},token);
+        if(prefs.item?.metered!==false||data?.confirm!==true)fail('Aggiornamento online bloccato.',403);
+        return send({rows:await fetchRegistry(data.family,ac.signal)});
+      }
       if(req.url==='/work'){
         try{return send(await work(data,store(),token,ac.signal))}
         catch(e){if(e.status)throw e;fail('Operazione non riuscita. Verifica permessi, percorso e disponibilità del file.',422)}
@@ -144,6 +173,7 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         res.end();
       }
       if(req.url==='/install'){
+        if(cloudOnly.has(model.split(':')[0].toLowerCase()))fail('Questa famiglia è disponibile solo nel cloud.',403);
         const prefs=await store().run({op:'read',id:'prefs:main'},token);
         if(prefs.item?.metered!==false||data.confirm!==model)fail('Download bloccato.',403);
         return await pipe('/api/pull',{model,stream:true});

@@ -4,7 +4,7 @@ export const activities = [
   ['audio', 'Audio'], ['thinking', 'Ragionamento'], ['translate', 'Traduzione'],
   ['ocr', 'OCR'], ['embed', 'Ricerca nei testi']
 ];
-export const specialized = ['complete','embed','ocr','translate'];
+export const specialized = ['complete','embed','ocr','translate','decision','speech'];
 
 export function matchesActivity(m,key) {
   switch(key) {

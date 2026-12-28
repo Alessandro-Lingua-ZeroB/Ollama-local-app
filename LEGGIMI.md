@@ -57,7 +57,7 @@ Con un modello di completamento installato, ad esempio Qwen 2.5 Coder 1.5B Base,
 
 ### Ricerca, Git e strumenti
 
-- **Cerca** cerca nei sorgenti sul disco. Qwen3 Embedding 0.6B, se già installato, abilita l'indicizzazione facoltativa in memoria fino a 4.096 frammenti. L'indice dura nella sessione e va ricostruito dopo un aggiornamento. Le domande possono includere automaticamente estratti da altri file della stessa repo. Il contesto è limitato. I risultati e i riferimenti del modello vanno controllati.
+- **Cerca** cerca nei sorgenti sul disco. Seleziona un modello di embedding installato per indicizzare in memoria fino a 4.096 frammenti. L'indice dura per la sessione. Ricostruiscilo dopo aver aggiornato il repository o cambiato modello. Le domande possono includere automaticamente estratti di altri file della stessa repo. Verifica sempre i risultati e i riferimenti.
 - **Git** confronta i file sul disco con l'ultimo commit. Il risultato include le modifiche in staging e quelle successive, i file nuovi e le eliminazioni. Le bozze aperte restano separate. Usa **Diff** per leggere un confronto e **Aggiorna** per rileggere il progetto dopo modifiche esterne.
 - Seleziona fino a otto file e premi **Rivedi con Ollama**. Il modello riceve solo le modifiche scelte, poche righe di contesto e le istruzioni configurate. Se vedi **Revisione parziale**, riduci la selezione o aumenta il contesto. In modalità **Code review** puoi anche fare domande sui diff scelti. Ogni domanda in questa modalità è indipendente dalla cronologia della chat.
 - **Vai alla riga** apre il sorgente. **Prepara correzione** porta la segnalazione nell'agente come obiettivo da verificare. Puoi modificarlo prima di creare il piano. Se il ramo, il commit o i file selezionati cambiano, ripeti la revisione. Per i file eliminati puoi consultare il diff. **Copia titolo** copia un suggerimento per il commit. Verifica sia le segnalazioni sia il titolo. La revisione resta in memoria durante la sessione. Se usi una segnalazione in un piano, verrà salvata con il piano.
@@ -105,7 +105,7 @@ I dati sono in `.lamadesk/lamadesk.sqlite` accanto a server.mjs. Verifica che la
 - Trascina, incolla o seleziona fino a 10 allegati, 24 MiB ciascuno, 48 MiB totali. Le foto JPEG, PNG e WebP si aprono con un clic. Puoi scorrere con le frecce, ingrandire, ruotare, affiancare due foto o salvare una copia ritagliata. Per trascrivere usa un solo WAV e un modello audio. Il microfono richiede il permesso del browser.
 - Le anteprime comprendono PDF, DOCX, XLSX, CSV, JSON, XML, testo, codice e ZIP. Vengono estratti al massimo 400.000 caratteri dai documenti strutturati, fino a 300 pagine PDF o 20 fogli da 500 righe e 40 colonne. I PDF scansionati richiedono OCR su immagini. Per allegati lunghi il modello riceve una selezione di estratti. Controlla sempre gli originali.
 - **Canvas** apre il codice accanto alla chat. Le modifiche all'ultimo documento vengono salvate con la conversazione. Salva su disco prima di modificare un secondo documento. Cerca e sostituisci, confronta le differenze e scegli se applicare una proposta del modello. La formattazione integrata è essenziale. Verifica il risultato prima di riutilizzarlo.
-- **Assistenti** include modelli per Jarvis, Java, SQL, SmartClient, studio, traduzione, scrittura e immagini. Scegli un modello installato, imposta le istruzioni e aggiungi documenti all'assistente o al progetto. Il recupero usa parole chiave e mostra gli estratti nel menu della risposta. Con Qwen3 Embedding installato, aggiungi di nuovo i documenti per indicizzarli semanticamente.
+- **Assistenti** include modelli per Jarvis, Java, SQL, SmartClient, studio, traduzione, scrittura e immagini. Scegli un modello installato, imposta le istruzioni e aggiungi documenti all'assistente o al progetto. Puoi scegliere un modello di embedding per documento. Se il modello manca o è cambiato, il recupero usa parole chiave. I vecchi indici restano associati a Qwen3 Embedding 0.6B.
 - **Arena** misura un modello alla volta, confronta due risposte e salva i tuoi voti. **Strumenti** mostra CPU, RAM e GPU se disponibile. Le indicazioni di compatibilità sono stime. **Crea variante** accetta le direttive FROM, SYSTEM e PARAMETER temperature su singole righe con una base già installata.
 - **Impostazioni** gestisce tema, accento, testo, densità e lingua dei menu principali. Le finestre avanzate restano in italiano. Ridimensiona il pannello trascinando il bordo destro. Le modalità Focus e schermo intero sono nel menu della chat.
 
@@ -119,6 +119,19 @@ I dati sono in `.lamadesk/lamadesk.sqlite` accanto a server.mjs. Verifica che la
 | / | Cerca modelli nella libreria o apri comandi nel messaggio |
 
 ## Modelli e attività
+
+**Modelli** apre il catalogo locale della [libreria ufficiale](https://ollama.com/library). La copia del 28 dicembre 2026 contiene 286 famiglie e 7.797 tag, inclusi alias, varianti quantizzate e tag cloud. Il catalogo è consultabile anche senza avviare Ollama. I pesi si scaricano separatamente.
+
+1. Cerca un nome o un tag, ad esempio `llama3.2`, `qwen3:8b` o `q4_K_M`. Il catalogo mostra ogni modello installato e propone una variante per le altre famiglie. **Da installare** include anche le varianti mancanti di famiglie già presenti.
+2. Premi il numero di **tag** per confrontare peso, contesto massimo e memoria stimata. **Adatti adesso** restringe l'elenco in base alle risorse disponibili. Una stima prudente può escludere modelli utilizzabili con una parte dei pesi sulla CPU.
+3. Per scaricare, avvia Ollama, disattiva **Impostazioni → Rete a consumo** e conferma il tag con **Scarica ora**. Puoi interrompere il trasferimento. Un modello già installato in Ollama compare anche senza scaricarlo da LamaDesk.
+4. **Aggiungi da tag** accetta anche `autore/modello:tag` dal registro di Ollama. Se ometti il tag viene usato `latest`. Controlla l'autore e il peso dei modelli della community. Il nome manuale funziona anche per uscite successive alla copia inclusa.
+
+**Aggiorna elenco** consulta i nomi delle famiglie su ollama.com. **Aggiorna tag** legge la pagina dei tag della singola famiglia. Entrambi chiedono conferma, rispettano il blocco di rete e conservano i metadati pubblici nel profilo locale dell'interfaccia. Non inviano chat, codice o caratteristiche del PC. Se il sito cambia formato o non risponde, rimangono disponibili i dati già presenti. Un tag ritirato può non essere più scaricabile.
+
+I tag cloud sono solo informativi. MLX richiede Apple Silicon. Le capacità effettive vengono verificate con Ollama locale. La disponibilità in catalogo non garantisce il supporto di ogni modalità specialistica o della versione di Ollama installata.
+
+### Alcuni esempi
 
 | Modello | Uso |
 |---|---|
@@ -138,7 +151,11 @@ I dati sono in `.lamadesk/lamadesk.sqlite` accanto a server.mjs. Verifica che la
 
 Apri **Strumenti** per vedere la RAM disponibile, il processore e le schede grafiche rilevate su Windows. Il tipo di scheda è stimato dal nome del dispositivo. CPU, GPU e CPU + GPU indicano dove Ollama ha caricato i modelli, in base alla quota di memoria video. I dati si aggiornano a intervalli di alcuni secondi mentre il pannello resta aperto.
 
-Il profilo salvato vale dalla richiesta di generazione successiva. Il contesto scelto in chat resta invariato.
+**Modelli → Profili PC** propone tre configurazioni. **Leggero** usa Risparmio e 2.048 token. **Quotidiano** usa Bilanciato e da 2.048 a 16.384 token, in base a CPU, RAM e VRAM. **Contesto esteso** usa Massime prestazioni e da 4.096 a 16.384 token. Puoi controllare i parametri, applicarli e ripristinare quelli precedenti. I profili dei singoli modelli e degli assistenti hanno precedenza sul contesto generale. Per eliminare la sola eccezione di un modello scegli **Usa contesto generale** nei dettagli.
+
+I consigli considerano dimensioni dei pesi, contesto e margine per il sistema. Per gli intervalli di peso si usa l'estremo superiore. RAM e memoria video dedicata vengono valutate separatamente, senza sommare le GPU. Se disponibile, `nvidia-smi` fornisce anche la VRAM libera. Quando manca il dato sulla VRAM dedicata, la valutazione si basa sulla RAM. Per un riscontro sul PC usa il benchmark in **Strumenti**.
+
+Il profilo salvato vale dalla generazione successiva. I tre comandi rapidi in **Strumenti** cambiano solo la politica di prestazioni, lasciando invariato il contesto.
 
 | Profilo | Thread logici richiesti | Inattività | Margine RAM |
 |---|---|---|---|
@@ -158,5 +175,5 @@ Il client usa moduli JavaScript, HTML e CSS locali. Il server richiede Node.js c
 
 Canvas cerca Monaco in `node_modules/monaco-editor/min/vs` e poi nell'installazione locale di Microsoft Office 16 (ACCMonaco). Se il caricamento fallisce resta disponibile l'editor di base. Evidenziazione avanzata, formule e diagrammi vengono cercati nella cartella locale rich dell'estensione Markdown nettrash.md-vscode oppure in vendor. Non sono inclusi nello ZIP. In loro assenza resta il testo sorgente. Per i PDF si usa il visualizzatore del browser con il testo estratto a seguire.
 
-Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Per una prova reale con il modello già installato usa `node test.mjs --real`. Il test apre un server Ollama temporaneo sulla porta 11442 e richiede qwen3.5:4b.
+Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-catalog.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Per una prova reale con il modello già installato usa `node test.mjs --real`. Il test apre un server Ollama temporaneo sulla porta 11442 e richiede qwen3.5:4b.
 

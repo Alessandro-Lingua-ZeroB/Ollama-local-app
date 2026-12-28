@@ -49,7 +49,9 @@ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(?:path
 const gitExe=win?[path.join(process.env.ProgramFiles||'C:\\Program Files','Git','cmd','git.exe'),path.join(process.env.LOCALAPPDATA||'','Programs','Git','cmd','git.exe')].find(x=>fs.existsSync(x)):'git';
 function git(root,args,input,ok=[0]){
   if(!gitExe)fail('Installa Git per Windows per aprire il progetto.');
-  const r=spawnSync(gitExe,['--no-pager','--no-optional-locks','--no-lazy-fetch','-c','core.fsmonitor=false','-c','core.untrackedCache=false','-c','core.hooksPath=','-c','core.quotepath=false',...args],{cwd:root,windowsHide:true,env:{...env,GIT_TERMINAL_PROMPT:'0',GIT_ALLOW_PROTOCOL:'',GIT_LITERAL_PATHSPECS:args[0]==='ls-tree'?'1':'0'},maxBuffer:12*1024*1024,input,timeout:12000});
+  const r=spawnSync(gitExe,['--no-pager','--no-optional-locks','--no-lazy-fetch','-c','core.fsmonitor=false','-c','core.untrackedCache=false','-c','core.hooksPath=','-c','core.quotepath=false',...args],{cwd:root,windowsHide:true,env:{...env,GIT_TERMINAL_PROMPT:'0',GIT_ALLOW_PROTOCOL:'',GIT_LITERAL_PATHSPECS:args[0]==='ls-tree'?'1':'0'},maxBuffer:12*1024*1024,input,timeout:30000});
+  if(r.error?.code==='ETIMEDOUT')fail('Git non ha risposto entro 30 secondi. Attendi che il PC sia meno occupato e riprova.',504);
+  if(r.error?.code==='ENOBUFS')fail('Risposta di Git oltre 12 MiB. Riduci il numero di file o le dimensioni della modifica.',413);
   if(!ok.includes(r.status))fail('Git non riesce a leggere il progetto. Verifica radice, permessi e dimensione.');
   return r.stdout
 }

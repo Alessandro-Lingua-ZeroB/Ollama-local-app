@@ -9,7 +9,6 @@ const button=(act,label,value='',cls='')=>'<button type="button" class="dw-btn '
 const option=(v,t,selected=false)=>'<option value="'+esc(v)+'" '+(selected?'selected':'')+'>'+esc(t)+'</option>';
 const info=s=>'<p class="dw-info">'+esc(s)+'</p>';
 const fileTitle=f=>f.split('/').pop();
-const embed='qwen3-embedding:0.6b';
 const promptModes={ask:'Chiedi',plan:'Pianifica',edit:'Modifica',tests:'Genera test',docs:'Documenta',debug:'Debug',review:'Code review'};
 const rules={ask:'Spiega il codice con riferimenti precisi.',plan:'Definisci un piano numerato. Elenca file, rischi, ordine e test senza scrivere codice.',edit:'Attua la richiesta e il piano concordato.',tests:'Crea test coerenti con il framework esistente. Usa un nuovo file di test se necessario.',docs:'Crea o modifica un file Markdown con la documentazione richiesta.',debug:'Esamina i log e i sorgenti. Distingui fatti e ipotesi e indica la correzione.',review:'Esamina il diff git e i file indicati. Ordina i problemi per gravità e cita file, righe e test mancanti.'};
 export function applyEdits(edits,allowed){
@@ -84,11 +83,14 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     }).join('')+'</div>';
   }
   const work=async(op,data={},signal)=>(await api('/work',{id:r?.id,op,...data},signal)).json();
-  const installed=()=>models().filter(m=>m.installed&&!['complete','embed','ocr','translate'].includes(m.mode));
+  const installed=()=>models().filter(m=>m.installed&&!['complete','embed','ocr','translate','decision','speech'].includes(m.mode));
   const coder=()=>installed().find(m=>m.mode==='code')||installed().find(m=>m.id==='qwen3.5:4b')||installed()[0];
   const completionModel=()=>models().find(m=>m.installed&&m.mode==='complete');
   const windowSize=()=>settings().profiles?.[model]?.ctx||settings().ctx||4096;
-  const hasEmbed=()=>models().some(m=>m.installed&&m.id===embed);
+  const embeddings=()=>models().filter(m=>m.installed&&m.mode==='embed');
+  let embeddingId='',indexKey='';
+  const embedding=()=>embeddings().find(m=>m.id===embeddingId)||embeddings()[0];
+  const vectorKey=m=>m?m.id+'@'+(m.digest||''):'';
   const saving=()=>dirty.size||proposal.length||goal.trim()||question.trim()||db&&policy!==db.instructions;
   const knownPaths=()=>new Set([...r.files,...dirty].map(f=>f.toLowerCase()));
   function cacheFile(doc){
@@ -373,7 +375,12 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
       };return
     }
     if(view==='Cerca'){
-      el.innerHTML='<h3>Ricerca nel codice</h3><div class="dw-row"><input id="dw-term" placeholder="Simbolo o domanda" aria-label="Ricerca codice">'+button('search','Cerca')+'</div>'+info(vectors.length?vectors.length+' frammenti indicizzati nella sessione.':hasEmbed()?'Cerca per parole o indicizza i file per la ricerca semantica.':'Ricerca per parole. La modalità semantica richiede Qwen3 Embedding installato.')+(hasEmbed()?button('index','Indicizza con Qwen3 Embedding'):'')+hits.map((h,i)=>'<div class="dw-hit">'+button('hit',h.file+' · '+h.line,i)+'<pre>'+esc(h.text.slice(0,400))+'</pre></div>').join('');
+      const activeEmbed=embedding();
+      el.innerHTML='<h3>Ricerca nel codice</h3><div class="dw-row"><input id="dw-term" placeholder="Simbolo o domanda" aria-label="Ricerca codice">'+button('search','Cerca')+'</div>'+
+        info(vectors.length&&indexKey===vectorKey(activeEmbed)?vectors.length+' frammenti indicizzati nella sessione.':activeEmbed?'Cerca per parole o indicizza i file per la ricerca semantica.':'Per la ricerca semantica installa un modello di embedding.')+
+        (activeEmbed?'<select id="dw-embedding" aria-label="Modello per la ricerca">'+embeddings().map(m=>'<option '+(activeEmbed.id===m.id?'selected':'')+'>'+esc(m.id)+'</option>').join('')+'</select>'+button('index','Indicizza'):'')+
+        hits.map((h,i)=>'<div class="dw-hit">'+button('hit',h.file+' · '+h.line,i)+'<pre>'+esc(h.text.slice(0,400))+'</pre></div>').join('');
+      if(activeEmbed)id('embedding').onchange=e=>{embeddingId=e.target.value;vectors=[];hits=[];paint()};
       id('term').value=filterQuery;id('term').oninput=e=>filterQuery=e.target.value;id('term').onkeydown=e=>{if(e.key==='Enter')run('search').catch(report)};return
     }
     if(view==='Git')return showGit(el);
@@ -413,6 +420,8 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
   }
   async function scan(q,signal,index=false,onePerFile=false){
     const words=q.trim();let offset=0,result=[],skipped=0;
+    const embed=embedding();
+    if(index&&!embed)throw Error('Scegli un modello di embedding installato.');
     do{
       signal.throwIfAborted();status('Lettura file · '+offset);
       const data=await work('search',{q:index?'':words,offset,onePerFile},signal);
@@ -420,7 +429,7 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
         for(let i=0;i<data.rows.length;i+=8){
           const group=data.rows.slice(i,i+8);
           status('Indice locale · '+result.length+' frammenti');
-          const v=await vectorsFor(group.map(x=>x.file+'\n'+x.text),signal);
+          const v=await vectorsFor(embed.id,group.map(x=>x.file+'\n'+x.text),signal);
           result.push(...group.map((x,j)=>({...x,v:v[j]})));
           if(result.length>=4096)break
         }
@@ -428,10 +437,10 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
       offset=data.next;skipped+=data.skipped
     }while(offset!==null&&(!index||result.length<4096));
     if(index){
-      vectors=result;status('Indice in memoria · '+vectors.length+' frammenti'+(result.length>=4096?' · limite raggiunto':''));return []
+      indexKey=vectorKey(embed);vectors=result;status('Indice in memoria · '+vectors.length+' frammenti'+(result.length>=4096?' · limite raggiunto':''));return []
     }
-    if(vectors.length&&hasEmbed()&&words){
-      const [v]=await vectorsFor([words.slice(0,3500)],signal);
+    if(vectors.length&&embed&&vectorKey(embed)===indexKey&&words){
+      const [v]=await vectorsFor(embed.id,[words.slice(0,3500)],signal);
       const candidates=vectors.map(x=>({...x,score:5*x.v.reduce((s,n,i)=>s+n*v[i],0)})).sort((a,b)=>b.score-a.score).slice(0,10);
       const checked=new Map();
       for(const row of candidates){
@@ -443,7 +452,7 @@ export function developer({api,desk,models,settings,generate,enqueue,toast,copy,
     status('Ricerca completata · '+skipped+' file esclusi');
     return result.sort((a,b)=>b.score-a.score).filter(x=>{const k=onePerFile?x.file:x.file+'#'+x.line;if(seen.has(k))return false;seen.add(k);return true}).slice(0,20)
   }
-  async function vectorsFor(input,signal){return (await (await api('/vectors',{model:embed,input},signal)).json()).vectors}
+  async function vectorsFor(model,input,signal){return (await (await api('/vectors',{model,input},signal)).json()).vectors}
   function ensureModel(){
     if(!model||!installed().some(m=>m.id===model))throw Error('Scegli un modello chat locale disponibile.');
   }
