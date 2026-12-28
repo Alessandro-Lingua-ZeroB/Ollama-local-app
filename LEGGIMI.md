@@ -129,6 +129,8 @@ I dati sono in `.lamadesk/lamadesk.sqlite` accanto a server.mjs. Verifica che la
 
 **Aggiorna elenco** consulta i nomi delle famiglie su ollama.com. **Aggiorna tag** legge la pagina dei tag della singola famiglia. Entrambi chiedono conferma, rispettano il blocco di rete e conservano i metadati pubblici nel profilo locale dell'interfaccia. Non inviano chat, codice o caratteristiche del PC. Se il sito cambia formato o non risponde, rimangono disponibili i dati già presenti. Un tag ritirato può non essere più scaricabile.
 
+Su Node.js 24 le richieste al catalogo verificano HTTPS con i certificati attendibili di Node e del sistema operativo. LamaDesk non modifica le impostazioni del PC e non segue i reindirizzamenti. Se il certificato non è verificabile, puoi continuare a usare il catalogo offline.
+
 I tag cloud sono solo informativi. MLX richiede Apple Silicon. Le capacità effettive vengono verificate con Ollama locale. La disponibilità in catalogo non garantisce il supporto di ogni modalità specialistica o della versione di Ollama installata.
 
 ### Alcuni esempi
@@ -175,5 +177,9 @@ Il client usa moduli JavaScript, HTML e CSS locali. Il server richiede Node.js c
 
 Canvas cerca Monaco in `node_modules/monaco-editor/min/vs` e poi nell'installazione locale di Microsoft Office 16 (ACCMonaco). Se il caricamento fallisce resta disponibile l'editor di base. Evidenziazione avanzata, formule e diagrammi vengono cercati nella cartella locale rich dell'estensione Markdown nettrash.md-vscode oppure in vendor. Non sono inclusi nello ZIP. In loro assenza resta il testo sorgente. Per i PDF si usa il visualizzatore del browser con il testo estratto a seguire.
 
-Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-catalog.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Per una prova reale con il modello già installato usa `node test.mjs --real`. Il test apre un server Ollama temporaneo sulla porta 11442 e richiede qwen3.5:4b.
+Per verifiche dalla cartella del progetto usa `node test.mjs`, `node test-catalog.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs` e `node test-vault.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata.
+
+- `node test-registry.mjs` simula un aggiornamento di tutti i tag inclusi e verifica pesi, contesti, compatibilità e gestione degli errori.
+- `node test-registry.mjs --online` controlla anche l'elenco pubblico e i tag di Gemma 3 su ollama.com. Il comando usa la rete senza scaricare pesi o modificare le preferenze dell'app.
+- `node test.mjs --real` apre un server Ollama temporaneo sulla porta 11442 e richiede il modello qwen3.5:4b già installato.
 

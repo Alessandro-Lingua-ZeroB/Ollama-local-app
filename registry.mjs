@@ -1,4 +1,6 @@
 import {familyName} from './public/model-id.js';
+import https from 'node:https';
+import tls from 'node:tls';
 
 const invalid=()=>{throw Object.assign(Error('Elenco non leggibile. Rimane disponibile il catalogo locale.'),{status:502})};
 
@@ -36,20 +38,44 @@ export function parseRegistry(html,name=''){
   return name?[{name,tags:[...rows.values()]}]:[...rows.values()];
 }
 
+// Limit OS trust settings to this HTTPS request. Do not change Node's global
+// certificate store or send credentials, and never follow a redirect.
+function registryPage(url,signal){
+  return new Promise((resolve,reject)=>{
+    const options={signal,rejectUnauthorized:true,headers:{Accept:'text/html'}};
+    if(typeof tls.getCACertificates==='function'){
+      const defaults=tls.getCACertificates('default');
+      const system=tls.getCACertificates('system');
+      if(system.length)options.ca=[...new Set([...defaults,...system])];
+    }
+    https.get(url,options,resolve).once('error',reject);
+  });
+}
+
 export async function fetchRegistry(name,signal){
   if(name!==''&&!familyName(name))invalid();
   const url='https://ollama.com/library'+(name?'/'+name+'/tags':'');
-  let html='';
+  const deadline=AbortSignal.timeout(15000);
+  const stop=AbortSignal.any([signal,deadline]);
+  let html='',bytes=0;
   try{
-    const response=await fetch(url,{redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
-    if(!response.ok)invalid();
+    const response=await registryPage(url,stop);
+    if(response.statusCode!==200){
+      response.destroy();
+      throw Object.assign(Error('Ollama ha risposto con stato HTTP '+response.statusCode+'. Rimane disponibile il catalogo locale.'),{status:502});
+    }
     const decoder=new TextDecoder();
-    for await(const part of response.body){
+    for await(const part of response){
+      bytes+=part.length;
+      if(bytes>8*1024*1024)invalid();
       html+=decoder.decode(part,{stream:true});
-      if(html.length>8*1024*1024)invalid();
     }
     html+=decoder.decode();
-  }catch{
+  }catch(error){
+    if(error.status===502)throw error;
+    if(deadline.aborted)throw Object.assign(Error('Ollama non ha risposto entro 15 secondi. Il catalogo locale è disponibile.'),{status:504});
+    if(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(error.code||''))
+      throw Object.assign(Error('Impossibile verificare il certificato di ollama.com. Controlla la rete e i certificati di sistema. Il catalogo locale resta disponibile.'),{status:502});
     throw Object.assign(Error('Impossibile aggiornare da ollama.com. Puoi usare il catalogo offline o inserire un tag.'),{status:502});
   }
   return parseRegistry(html,name);
