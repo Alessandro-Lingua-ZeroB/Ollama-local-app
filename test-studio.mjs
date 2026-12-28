@@ -6,7 +6,7 @@ import {join} from 'node:path';
 export async function testStudio(base,root){
   const paths=new Map();
   class Element{
-    constructor(){this.value=this.textContent='';this.dataset={};this.scrollTop=0;this.selectionStart=this.selectionEnd=0;this.classList={toggle(){}}}
+    constructor(){this.value=this.textContent='';this.dataset={};this.style={};this.scrollTop=0;this.selectionStart=this.selectionEnd=0;this.classList={toggle(){}}}
     set innerHTML(html){
       this.html=html;
       this.parts=[...html.matchAll(/data-part="(\d+)"/g)].map(m=>({dataset:{part:m[1]},checked:true}));
@@ -40,6 +40,11 @@ export async function testStudio(base,root){
     if(opts.mode==='complete'){
       assert.equal(m,'fim');assert.match(q,/demo = <CURSOR>;/);
       return {output:'42'};
+    }
+    if(opts.system?.includes('solo il frammento fornito')){
+      assert.equal(q,'Frammento di main.js:1\ndemo');
+      assert.deepEqual(opts.history,[]);
+      return {output:'Nome della costante.'};
     }
     assert.match(q,/const demo = 2/);
     if(opts.workspaceReview){
@@ -87,6 +92,42 @@ export async function testStudio(base,root){
   const disk=()=>readFileSync(join(root,'main.js'),'utf8');
   const original=disk(),draft=original+'// bozza locale\n';
   assert.match($('main').innerHTML,/Crea piano/);
+  assert.equal(studio.overview()[0].active,true);
+  await assert.rejects(studio.visit('missing'),/non disponibile/);
+  await click('open','main.js');
+  const editorKey=(key,ctrlKey=true)=>$('editor').onkeydown({key,ctrlKey,preventDefault(){}});
+  editorKey('h');
+  assert.equal($('replacer').hidden,false);
+  $('needle').value='DEMO';$('needle').oninput();
+  assert.equal($('match').textContent,'1 / 1');
+  assert.match($('highlight').innerHTML,/<mark>demo<\/mark>/);
+  await click('editor','case');
+  assert.equal($('match').textContent,'Nessun risultato');
+  await click('editor','case');
+  $('sub').value='$&';await click('editor','all');
+  assert.equal($('editor').value,original.replace('demo',()=>'$&'));
+  assert.equal(studio.overview()[0].drafts,1);
+  assert.equal(disk(),original);
+  studio.show();editorKey('h');
+  assert.equal($('revert').hidden,false);
+  await click('editor','undo');
+  assert.equal($('editor').value,original);assert.equal(studio.overview()[0].drafts,0);
+  editorKey('g');$('needle').value='1:7';
+  await click('editor','goto');
+  assert.equal($('editor').selectionStart,6);
+  await click('editor','expand');
+  assert.equal(paths.get('#developer').dataset.expanded,'true');
+  editorKey('Escape',false);
+  assert.equal(paths.get('#developer').dataset.expanded,'false');
+  $('editor').setSelectionRange(6,10);$('editor').onselect();
+  assert.equal($('selection').hidden,false);
+  await click('explain');
+  assert.match($('ai').innerHTML,/Nome della costante/);
+  assert.equal($('editor').selectionStart,6);assert.equal($('editor').selectionEnd,10);
+  await click('selectionTask','tests');
+  assert.match($('goal').value,/Aggiungi test.*main.js:1/);
+  await click('resetTask');
+  assert.equal(disk(),original);
   await click('open','note.md');
   await click('view','Git');
   await click('gitAll');
@@ -247,6 +288,10 @@ export async function testStudio(base,root){
   assert.equal(studio.focusFilter(),false);
   const recents=async()=> (await (await api('/desk',{op:'read',id:'prefs:recentRepos'})).json()).item.repos;
   assert.equal((await recents())[0].root,realpathSync.native(root));
+  assert.equal(studio.overview()[0].root,realpathSync.native(root));
+  await studio.visit(studio.overview()[0].root,'Test');
+  assert.match($('main').innerHTML,/Test locali/);
+  await click('exit');
   await click('forget','0');
   await wait(()=>$('status').textContent?.startsWith('Rimossa'));
   assert.equal((await recents()).length,0);

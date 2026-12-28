@@ -30,7 +30,7 @@ async function request(op,d={},url='/work'){
  return body
 }
 try{
- const webFiles=['/','/work.js','/work.css','/agent.js','/agent-ui.js','/agent.css','/git-review.js'];
+ const webFiles=['/','/work.js','/work.css','/agent.js','/agent-ui.js','/agent.css','/git-review.js','/start.js','/start.css','/editor.js'];
  if(!process.argv.includes('--backend'))for(const file of webFiles)assert.equal((await fetch(base+file)).status,200);
  const info=await request('open',{root});id=info.id;console.log(info.files,info.changes,info.tests);
  for(const f of ['ignore.js','target/class.java','.env','external/foo.js'])assert.ok(!info.files.includes(f));

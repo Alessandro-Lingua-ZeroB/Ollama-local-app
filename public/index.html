@@ -5,18 +5,19 @@
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#ce4c23">
 <title>LamaDesk · Modelli locali</title>
 <link rel="icon" href="/lama.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/extra.css"><link rel="stylesheet" href="/work.css"><link rel="stylesheet" href="/studio.css">
-<link rel="stylesheet" href="/agent.css">
+<link rel="stylesheet" href="/agent.css"><link rel="stylesheet" href="/start.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body class="boot"><div id="boot">LamaDesk · Apertura archivio…</div>
 <button id="veil" aria-label="Chiudi menu" hidden></button>
 <aside id="side">
-  <button class="brand" data-do="home"><img src="/lama.svg" width="36" height="36" alt="">LamaDesk</button>
+  <button class="brand" data-do="overview"><img src="/lama.svg" width="36" height="36" alt="">LamaDesk</button>
   <div class="new-row">
     <button class="primary new" data-do="new"><i data-icon="plus"></i>Nuova chat<span>Ctrl K</span></button>
     <button class="icon private" data-do="secret" aria-label="Nuova chat privata" title="Nuova chat privata"><i data-icon="private"></i></button>
   </div>
   <nav aria-label="Libreria">
+    <button data-page="overview"><i data-icon="home"></i>Inizio</button>
     <button data-page="home"><i data-icon="grid"></i>Modelli<b id="allCount"></b></button>
     <button data-page="fav"><i data-icon="star"></i>Preferiti<b id="favCount"></b></button>
     <button data-page="ram"><i data-icon="cpu"></i>In memoria<b id="ramCount"></b></button>
@@ -35,10 +36,19 @@
 <main>
 <header>
   <button class="icon" data-do="toggle" aria-label="Mostra o nascondi menu" title="Menu"><i data-icon="panel"></i></button>
-  <div class="crumb"><button data-do="home">Area di lavoro</button><i data-icon="right"></i><strong id="current">Modelli</strong></div>
+  <div class="crumb"><button data-do="overview">Area di lavoro</button><i data-icon="right"></i><strong id="current">Modelli</strong></div>
   <div class="spacer"></div><button class="icon" id="running" data-do="queue" title="Coda richieste" hidden></button><button class="quick-open" data-do="palette" title="Comandi · Ctrl P" aria-label="Cerca comandi, chat e modelli"><i data-icon="search"></i><span>Comandi</span><kbd>Ctrl P</kbd></button><button class="icon" data-do="lock" title="Blocca archivio"><i data-icon="shield"></i></button><button id="status" data-do="status">Connessione…</button>
   <button class="icon" id="refresh" data-do="refresh" title="Aggiorna modelli" aria-label="Aggiorna modelli"><i data-icon="refresh"></i></button>
 </header>
+<section id="overview" hidden aria-labelledby="startHeading">
+  <div class="ds-hero">
+    <canvas id="startArt" aria-hidden="true"></canvas>
+    <div><h1 id="startHeading">Da dove vuoi iniziare?</h1>
+      <label class="ds-query"><i data-icon="search"></i><input id="startQuery" type="search" autocomplete="off" placeholder="Cerca repository, chat o modelli" aria-label="Cerca repository, chat o modelli"><kbd>/</kbd></label>
+    </div>
+  </div>
+  <div id="startBody"></div>
+</section>
 <section id="library">
   <div id="banner"><canvas id="landscape" aria-hidden="true"></canvas><div class="intro"><h1 id="heading">Libreria modelli</h1><div id="stats"></div></div></div>
   <div id="notice" role="status" hidden></div>

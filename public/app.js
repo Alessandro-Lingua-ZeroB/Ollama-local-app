@@ -1,10 +1,15 @@
 import {activities,specialized as solo,matchesWords,selectModels,draftIssue,alternatives} from './guide.js';
 import {developer} from './work.js';
+import {startView} from './start.js';
 import {landscape} from './art.js';
 import {format,highlight,compare,diagrams} from './render.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+  home:'M3 10 12 3l9 7v10H3z M9 20v-7h6v7',
+  edit:'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4',
+  up:'m6 15 6-6 6 6',expand:'M3 9V3h6m6 0h6v6m0 6v6h-6M3 15v6h6',
+  collapse:'M3 9h6V3m6 0v6h6m0 6h-6v6M3 15h6v6',
   branch:'M6 3v12m0-4h5a6 6 0 0 0 6-6m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   play:'M6 4v16l13-8z',
   history:'M3 4v6h6M3 10a9 9 0 1 1 1 7m8-10v6l4 2',
@@ -160,7 +165,7 @@ function updateMarkup(node,html){
   const focused=node.contains(document.activeElement)?document.activeElement?.dataset:null;
   node.innerHTML=html;node._html=html;
   if(focused){
-    const same=b=>['do','id','filter'].every(key=>b.dataset[key]===focused[key]);
+    const same=b=>['do','id','filter','target'].every(key=>b.dataset[key]===focused[key]);
     [...node.querySelectorAll('button')].find(same)?.focus({preventScroll:true});
   }
 }
@@ -188,7 +193,7 @@ function renderLibrary(){
   $('#allCount').textContent=models.length;
   $('#favCount').textContent=count(m=>favorites.has(m.id));
   $('#ramCount').textContent=count(m=>m.ram);
-  const title={work:'Workspace Dev',home:'Modelli',fav:'Preferiti',ram:'In memoria',chat:'Chat'}[page];
+  const title={overview:'Inizio',work:'Workspace Dev',home:'Modelli',fav:'Preferiti',ram:'In memoria',chat:'Chat'}[page];
   $('#current').textContent=title;
   const shortcut=page==='work'?'Ctrl Shift P':'Ctrl P';
   $('.quick-open kbd').textContent=shortcut;
@@ -199,6 +204,7 @@ function renderLibrary(){
     b.setAttribute('aria-current',b.dataset.page===page?'page':'false');
   });
   if(page==='chat'||page==='work'){translateUI();return}
+  if(page==='overview'){renderStart();translateUI();return}
   const subset=models.filter(m=>page==='fav'?favorites.has(m.id):page==='ram'?m.ram:true);
   const installed=subset.filter(m=>m.installed);
   $('#heading').textContent=page==='home'?'Libreria modelli':title;
@@ -234,7 +240,7 @@ const prompts={
 };
 const role={code:'Aiuta a scrivere, correggere e spiegare codice. Formatta il codice in blocchi con linguaggio.',write:'Aiuta a migliorare chiarezza, tono e correttezza dei testi.',agent:'Progetta automazioni. Non puoi eseguire operazioni o invocare strumenti.',reason:'Affronta con cura il problema e verifica il risultato.'};
 
-const defaults={profile:'balanced',id:'main',theme:'auto',accent:'#c34c29',font:15,lang:'it',ctx:4096,temp:.6,system:'',metered:true,autoTitle:false,autoSummary:false,commands:{},folders:[],side:249};
+const defaults={profile:'balanced',id:'main',startup:'resume',theme:'auto',accent:'#c34c29',font:15,lang:'it',ctx:4096,temp:.6,system:'',metered:true,autoTitle:false,autoSummary:false,commands:{},folders:[],side:249};
 let writes=Promise.resolve(),failure=null,dirtyTimer,activeSave=0;
 function persist(c){
   if(!c||c.private||!chat(c.id))return Promise.resolve();
@@ -321,6 +327,7 @@ async function boot(){
       for(const m of c.messages)if(m.incomplete||m.role==='assistant'&&!m.content){m.content=(m.content||'')+'\n[Interrotto]';m.failed=true;delete m.incomplete}
     }
     await desk('daily');
+    await workspace.loadRecent().catch(error);
     await refresh();
     if(features.rich){
       for(const lib of ['highlight','katex','mermaid']){
@@ -333,7 +340,8 @@ async function boot(){
     }
     booted=true;document.body.classList.remove('boot');$('#boot').hidden=true;applyTheme();
     const last=chat(read('last',null));
-    if(last&&!last.trash)open(last);else go('home');
+    if(cfg.startup==='resume'&&last&&!last.trash&&!last.archived)open(last);
+    else go(['home','work'].includes(cfg.startup)?cfg.startup:'overview');
     if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
   }catch(e){$('#boot').textContent='Avvio non riuscito. Chiudi il vecchio server, riapri Avvia.cmd e ricarica. '+e.message}
 }
@@ -374,18 +382,41 @@ if(window.chrome?.webview){
     }catch{window.chrome.webview.postMessage('failed')}
   });
 }
-let libraryPage='home',libraryOffset=0;
+let libraryPage='home',libraryOffset=0,startScope='recent',fromStart=false;
+function renderStart(){
+  const body=$('#startBody'),term=$('#startQuery').value;
+  updateMarkup(body,startView({icon,logo,repos:workspace.overview(),chats:chats(),models,favorites,
+    preferred:cfg.defaultModel,lang:cfg.lang,online,term,scope:startScope}));
+  if(term.trim()&&!body.querySelector('.ds-group [aria-current=true]'))body.querySelector('.ds-group button')?.setAttribute('aria-current','true');
+}
+$('#startQuery').oninput=renderStart;
+$('#startQuery').onkeydown=e=>{
+  if(e.isComposing)return;
+  if(e.key==='Escape'){
+    e.preventDefault();e.stopPropagation();e.target.value='';renderStart();return
+  }
+  if(!e.target.value.trim())return;
+  const body=$('#startBody');
+  if(['ArrowDown','ArrowUp'].includes(e.key)){
+    e.preventDefault();selectRow(body.querySelectorAll('.ds-group button'),e.key==='ArrowDown'?1:-1)
+  }
+  if(e.key==='Enter'){e.preventDefault();body.querySelector('.ds-group [aria-current=true]')?.click()}
+};
 function go(target){
-  const leaving=target==='chat'||target==='work';
+  const leaving=['chat','work','overview'].includes(target);
   if(page===libraryPage&&leaving)libraryOffset=window.scrollY||0;
-  const offset=(page==='chat'||page==='work')&&target===libraryPage?libraryOffset:0;
+  const offset=['chat','work','overview'].includes(page)&&target===libraryPage?libraryOffset:0;
+  if(target==='chat'&&page!=='chat')fromStart=page==='overview';
+  if(target!=='overview')$('#startQuery').value='';
   close();flush();closeSide();page=target;current=null;hidePanel();$('#chat').innerHTML='';
   $('#split').hidden=page!=='chat';$('#library').hidden=leaving;$('#developer').hidden=page!=='work';
+  $('#overview').hidden=page!=='overview';
   if(page==='work')workspace.show();
   if(!leaving&&page!==libraryPage){resetLibrary();libraryPage=page}
   if(page!=='chat'){save('last',null);document.body.classList.remove('focus')}
   renderLibrary();history();
-  if(!leaving)redrawBanner();
+  if(page==='overview')redrawStart();
+  else if(!leaving)redrawBanner();
   window.scrollTo(0,offset)
 }
 function closeSide(){document.body.classList.remove('drawer');$('#veil').hidden=true}
@@ -416,7 +447,7 @@ function organize(c){
     await touch(c)
   })
 }
-function search(inside=false,marks=false){
+function search(inside=false,marks=false,term=''){
   dialog(marks?'Segnalibri':inside?'Cerca nella chat':'Cerca ovunque',input('lookup')+'<div id="results"></div>',true);
   const render=()=>{
     const q=val('lookup').toLowerCase(),out=[];
@@ -431,7 +462,7 @@ function search(inside=false,marks=false){
     }
     $('#results').innerHTML=out.slice(0,120).join('')||'<p>Nessun risultato.</p>';
   };
-  $('#lookup').oninput=render;render();$('#lookup').focus()
+  $('#lookup').value=term;$('#lookup').oninput=render;render();$('#lookup').focus()
 }
 
 const langs={it:'Italiano',en:'Inglese',es:'Spagnolo',ca:'Catalano',fr:'Francese',de:'Tedesco',pt:'Portoghese',ja:'Giapponese',zh:'Cinese',tr:'Turco'};
@@ -446,7 +477,7 @@ function open(c){
     m.mode==='ocr'?select('ocr',['Text Recognition','Table Recognition','Formula Recognition'].map(v=>opt(v,v,c.ocr)).join('')):
     m.mode==='complete'?btn('cursor','<CURSOR>','','soft'):m.caps.includes('audio')?link('record','audio','Registra voce'):'';
   const hints={complete:'Incolla il codice e inserisci <CURSOR> nel punto da completare…',translate:'Scrivi o incolla il testo da tradurre…',embed:'Scrivi la domanda sul documento…',ocr:'Allega un’immagine e scegli cosa estrarre…'};
-  $('#chat').innerHTML='<div class="chatbar">'+link('backLibrary','back','Torna alla libreria')+
+  $('#chat').innerHTML='<div class="chatbar">'+link('backLibrary','back',fromStart?'Torna a Inizio':'Torna alla libreria')+
     '<button class="row" data-do="switch" title="Cambia modello · Ctrl Shift M">'+logo(m)+'<strong>'+esc(m.name)+'</strong>'+icon('down')+'</button>'+
     (c.private?'<span class="private-badge">'+icon('private')+'Privata</span>':'')+
     '<div class="spacer"></div>'+link('find','search','Cerca')+link('canvas','panel','Canvas')+link('export','download','Esporta Markdown')+link('chatMenu','more','Altre opzioni')+'</div>'+
@@ -860,8 +891,8 @@ function getFields(){
   return {temp,ctx:+val('ctx'),system:val('instructions')}
 }
 function settings(){
-  form('Impostazioni','<div class="columns"><div>'+line('Tema',select('theme',['auto','light','dark'].map((v,i)=>opt(v,['Sistema','Chiaro','Scuro'][i],cfg.theme)).join('')))+line('Accento',input('accent',cfg.accent,'color'))+line('Testo della chat',select('font',[13,14,15,16,18,20,22].map(v=>opt(v,v+' px',cfg.font)).join('')))+line('Lingua del menu',select('languageUI',['it','en','es'].map(v=>opt(v,langs[v],cfg.lang)).join('')))+check('compact','Interfaccia compatta',cfg.compact)+check('incognito','Nuove chat private',cfg.incognito)+check('metered','Rete a consumo · blocca download',cfg.metered)+'</div><div>'+line('Modello predefinito',select('defaultModel',opt('','Chiedi ogni volta')+options(cfg.defaultModel,models.filter(m=>m.installed))))+modelFields(cfg)+check('autoTitle','Titoli automatici con il modello',cfg.autoTitle)+check('autoSummary','Riassumi le chat lunghe',cfg.autoSummary)+'<small>Le funzioni automatiche usano la CPU. Le chat private restano nella scheda fino alla chiusura.</small></div></div>',async()=>{
-    Object.assign(cfg,getFields(),{theme:val('theme'),accent:val('accent'),font:+val('font'),lang:val('languageUI'),defaultModel:val('defaultModel')});
+  form('Impostazioni','<div class="columns"><div>'+line('All’avvio',select('startup',[['resume','Riprendi l’ultima chat o vai a Inizio'],['overview','Inizio'],['home','Libreria modelli'],['work','Workspace Dev']].map(([key,title])=>opt(key,title,cfg.startup)).join('')))+line('Tema',select('theme',['auto','light','dark'].map((v,i)=>opt(v,['Sistema','Chiaro','Scuro'][i],cfg.theme)).join('')))+line('Accento',input('accent',cfg.accent,'color'))+line('Testo della chat',select('font',[13,14,15,16,18,20,22].map(v=>opt(v,v+' px',cfg.font)).join('')))+line('Lingua del menu',select('languageUI',['it','en','es'].map(v=>opt(v,langs[v],cfg.lang)).join('')))+check('compact','Interfaccia compatta',cfg.compact)+check('incognito','Nuove chat private',cfg.incognito)+check('metered','Rete a consumo · blocca download',cfg.metered)+'</div><div>'+line('Modello predefinito',select('defaultModel',opt('','Chiedi ogni volta')+options(cfg.defaultModel,models.filter(m=>m.installed))))+modelFields(cfg)+check('autoTitle','Titoli automatici con il modello',cfg.autoTitle)+check('autoSummary','Riassumi le chat lunghe',cfg.autoSummary)+'<small>Le funzioni automatiche usano la CPU. Le chat private restano nella scheda fino alla chiusura.</small></div></div>',async()=>{
+    Object.assign(cfg,getFields(),{startup:val('startup'),theme:val('theme'),accent:val('accent'),font:+val('font'),lang:val('languageUI'),defaultModel:val('defaultModel')});
     for(const k of ['metered','compact','incognito','autoTitle','autoSummary'])cfg[k]=$('#'+k).checked;
     if(cfg.metered)transfer?.abort();
     await configure();renderLibrary();hint()
@@ -1102,8 +1133,8 @@ function messageMenu(i){
   dialog('Messaggio','<div class="buttons">'+btn('pin',m.pinned?'Rimuovi da fissati':'Fissa',i)+btn('mark',m.mark?'Togli segnalibro':'Segnalibro',i)+btn('branch','Dirama da qui',i)+btn('alternatives','Altre versioni')+btn('memo','Ricorda',i)+'</div>'+(m.sources?'<pre class="sources">'+esc(m.sources)+'</pre>':''))
 }
 function palette(){
-  const commands=[['work','Workspace Dev'],['new','Nuova chat'],['secret','Chat privata'],['home','Libreria'],['projects','Progetti'],['agents','Assistenti'],['search','Ricerca globale'],['lab','Strumenti e risorse'],['arena','Arena'],['commands','Comandi rapidi'],['data','Backup e ripristino'],['settings','Impostazioni'],['fullscreen','Schermo intero'],...(current?[['switch','Cambia modello'],['canvas','Canvas'],['focus','Modalità Focus'],['gallery','Galleria'],['context','Memoria della chat']]:[])];
-  const icons={work:'code',new:'plus',secret:'private',home:'grid',projects:'folder',agents:'spark',search:'search',lab:'sliders',arena:'arena',commands:'list',data:'drive',settings:'settings',gallery:'vision',switch:'swap'};
+  const commands=[['overview','Inizio'],['work','Workspace Dev'],['new','Nuova chat'],['secret','Chat privata'],['home','Libreria'],['projects','Progetti'],['agents','Assistenti'],['search','Ricerca globale'],['lab','Strumenti e risorse'],['arena','Arena'],['commands','Comandi rapidi'],['data','Backup e ripristino'],['settings','Impostazioni'],['fullscreen','Schermo intero'],...(current?[['switch','Cambia modello'],['canvas','Canvas'],['focus','Modalità Focus'],['gallery','Galleria'],['context','Memoria della chat']]:[])];
+  const icons={overview:'home',work:'code',new:'plus',secret:'private',home:'grid',projects:'folder',agents:'spark',search:'search',lab:'sliders',arena:'arena',commands:'list',data:'drive',settings:'settings',gallery:'vision',switch:'swap'};
   const keys={new:'Ctrl K',search:'Ctrl Shift F',switch:'Ctrl Shift M'};
   dialog('Comandi rapidi','<label class="quick-field">'+icon('search')+'<input autocomplete="off" id="quick" aria-label="Cerca comandi, chat e modelli" placeholder="Cerca comandi, chat e modelli…"></label><div id="actions"></div><small class="quick-help">↑ ↓ &nbsp; Naviga &nbsp; · &nbsp; Invio &nbsp; Apri &nbsp; · &nbsp; Esc &nbsp; Chiudi</small>');
   const quick=$('#quick'),results=$('#actions');
@@ -1114,10 +1145,11 @@ function palette(){
     const q=quick.value.trim();
     const group=(title,rows)=>rows.length?'<h4>'+title+'</h4>'+rows.join(''):'';
     const commandRows=commands.filter(([,t])=>matchesWords(q,t)).map(([a,t])=>row(a,'',t,icon(icons[a]||'panel'),keys[a]));
+    const repoRows=workspace.overview().filter(r=>matchesWords(q,r.name,r.root,r.branch)).map(r=>row('visit',r.root,r.name,icon('branch'),r.branch));
     const chatRows=chats().filter(c=>!c.trash&&!c.private&&!c.archived&&matchesWords(q,c.title,c.tag,c.model)).slice(0,q?12:3)
       .map(c=>row('resume',c.id,c.title,icon('chat'),c.draft?'Bozza':''));
     const modelRows=selectModels(models,{term:q,filter:'installed'}).map(m=>row('start',m.id,m.name,logo(m),m.task));
-    results.innerHTML=group('Azioni',commandRows)+group('Conversazioni',chatRows)+group('Nuova chat con',modelRows)||'<p>Nessun risultato. Prova con un altro nome.</p>';
+    results.innerHTML=group('Azioni',commandRows)+group('Repository',repoRows)+group('Conversazioni',chatRows)+group('Nuova chat con',modelRows)||'<p>Nessun risultato. Prova con un altro nome.</p>';
     results.scrollTop=0;results.querySelector('button')?.setAttribute('aria-current','true');
   }
   quick.oninput=show;quick.onkeydown=e=>{
@@ -1161,8 +1193,12 @@ async function handle(act,id,b){
     case 'close':return close();
     case 'toggle':if(matchMedia('(max-width:860px)').matches){document.body.classList.add('drawer');$('#veil').hidden=false}else document.body.classList.toggle('collapsed');break;
     case 'work':go('work');break;
+    case 'overview':go('overview');break;
+    case 'visit':go('work');await workspace.visit(id,b?.dataset.target);break;
+    case 'startFilter':startScope=id;renderStart();break;
+    case 'resetStart':$('#startQuery').value='';renderStart();$('#startQuery').focus();break;
     case 'home':go('home');break;
-    case 'backLibrary':go(libraryPage);break;
+    case 'backLibrary':go(fromStart?'overview':libraryPage);break;
     case 'activity':activity=activity===id?'':id;renderLibrary();break;
     case 'clearFilters':resetLibrary();renderLibrary();$('#query').focus();break;
     case 'new':choose();break;
@@ -1227,7 +1263,7 @@ async function handle(act,id,b){
     case 'document':{const f=find('doc',id).file;download(bytesOf((await loadFile(f)).data),f.name);break}
     case 'remove':form('Rimuovere questo elemento?','<p>Le chat rimangono disponibili. I documenti associati si gestiscono separatamente.</p>',async()=>{await drop(...id.split(':'));collection(id.split(':')[0])},'Rimuovi');break;
     case 'folder':folder();break;case 'folderEdit':folderEdit(id);break;
-    case 'search':search();break;
+    case 'search':search(false,false,page==='overview'?$('#startQuery').value.trim():'');break;
     case 'marks':search(false,true);break;
     case 'find':search(true);break;
     case 'jump':{const [key,index]=id.split(':');if(c?.id!==key)open(chat(key));else close();const el=$('#msg'+index);el?.scrollIntoView({block:'center'});el?.animate([{background:'#fba96855'},{background:'transparent'}],1400);break}
@@ -1323,7 +1359,10 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     if(busy(current))jobs.find(j=>j.c===current)?.ac.abort();else if(!$('#panel').hidden)hidePanel();else document.body.classList.remove('focus');closeSide()
   }
-  if(e.key==='/'&&!current&&page!=='work'&&document.activeElement!==$('#query')){e.preventDefault();$('#query').focus()}
+  if(e.key==='/'&&!current&&page!=='work'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+    const query=$(page==='overview'?'#startQuery':'#query');
+    if(document.activeElement!==query){e.preventDefault();query.focus()}
+  }
   if(!e.ctrlKey)return;
   const a=({'k':'new','b':'toggle','F':'search',...current?{f:'find',M:'switch',C:'latest'}:{}})[e.shiftKey?e.key.toUpperCase():e.key.toLowerCase()];
   if(a){e.preventDefault();if(a==='latest')copy(current.messages.findLast(m=>m.role==='assistant')?.content||'');else handle(a).catch(error)}
@@ -1367,6 +1406,7 @@ async function record(){
 const menuLabels=[
   ['Tutte le attività','All tasks','Todas las actividades'],
  ['Comandi','Commands','Comandos'],['Installato','Installed locally','Instalado'],['Conversazione','Conversation','Conversación'],['Codice','Code','Código'],['Immagini','Images','Imágenes'],['Ragionamento','Reasoning','Razonamiento'],['Traduzione','Translation','Traducción'],['Ricerca nei testi','Text search','Búsqueda en textos'],['Azzera','Clear','Restablecer'],['Ordina','Sort','Ordenar'],['Ultimo uso','Last used','Último uso'],['Nome A–Z','Name A–Z','Nombre A–Z'],['Più piccoli','Smallest','Menor tamaño'],['Più grandi','Largest','Mayor tamaño'],
+  ['Inizio','Home','Inicio'],
   ['Nuova chat','New chat','Nuevo chat'],['Modelli','Models','Modelos'],['Preferiti','Favorites','Favoritos'],['In memoria','Loaded','En memoria'],['Assistenti','Assistants','Asistentes'],['Progetti','Projects','Proyectos'],['Strumenti','Tools','Herramientas'],['Conversazioni','Chats','Conversaciones'],['Impostazioni','Settings','Ajustes'],['Archivio e backup','Storage & backups','Datos y copias'],['Solo locale','Local only','Solo local'],['Nessun download automatico','No automatic downloads','Sin descargas automáticas'],['Area di lavoro','Workspace','Espacio de trabajo'],['Libreria modelli','Model library','Biblioteca de modelos'],['Tutti','All','Todos'],['Installati','Installed','Instalados'],['Da installare','Not installed','Sin instalar'],['Apri chat','Open chat','Abrir chat'],['Copia comando','Copy command','Copiar comando'],['Tutte le chat','All chats','Todos los chats'],['Cestino','Trash','Papelera'],['Preferite','Favorites','Favoritas'],['Archiviate','Archived','Archivadas'],['Segnalibri','Bookmarks','Marcadores'],['Chiudi','Close','Cerrar'],['Oggi','Today','Hoy'],['Ieri','Yesterday','Ayer'],['Chat','Chat','Chat'],['Ollama connesso','Ollama connected','Ollama conectado']
 ];
 function translateUI(){
@@ -1389,5 +1429,6 @@ setInterval(()=>{
 },20000);
 window.addEventListener('focus',()=>{if(booted&&!activeJob)refresh()});
 const redrawBanner=landscape($('#landscape'));
+const redrawStart=landscape($('#startArt'));
 decorate([]);export const ready=boot();export {handle,desk,attach,current,jobs,writes,flush};
 

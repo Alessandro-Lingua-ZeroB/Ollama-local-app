@@ -32,7 +32,7 @@
 .dw-state:has([data-w=stop]) #dw-status:before,#dw-progress:before{content:"";display:inline-block;flex:none;width:12px;height:12px;border:2px solid var(--ring);border-right-color:transparent;border-radius:50%;animation:da-rotate .9s linear infinite}
 @keyframes da-rotate{to{transform:rotate(360deg)}}
 #developer .dw-filebar{flex-wrap:wrap}
-#developer .dw-filebar strong{flex:1 0 100%;max-width:100%;margin-bottom:2px;font-size:12px;color:var(--muted)}
+#developer .dw-filebar strong{flex:1 1 130px;max-width:100%;margin-bottom:2px;font-size:12px;color:var(--muted)}
 #developer .dw-filebar .dw-btn{padding:5px 9px}
 #developer .dw-filebar [data-w=complete],#developer .dw-filebar [data-w=toAgent]{background:var(--accent-bg);color:var(--key);border-color:transparent}
 #developer .dw-path .dw-btn{font-weight:450;font-size:12px}
@@ -44,6 +44,33 @@
 #developer .dw-code{min-height:150px;flex:1 0 150px;border:1px solid var(--line);border-radius:11px}
 #developer #dw-editor:focus{box-shadow:inset 0 0 0 1px var(--ring)}
 #dw-cursor{font-variant-numeric:tabular-nums}
+#developer[data-expanded=true][data-view=File][data-pane=editor] .dw-layout{grid-template-columns:minmax(0,1fr)}
+#developer[data-expanded=true][data-view=File][data-pane=editor] :is(#dw-tree,#dw-ai){display:none}
+.de-inline{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.de-tabs{display:flex;gap:8px;align-items:center;padding-bottom:5px;border-bottom:var(--rule)}
+.de-tabs>.dw-tabs{flex:1;border:0;padding:0}
+.de-tabs>.de-inline{margin-left:auto;gap:3px;flex-shrink:0}
+.de-buffer{display:flex;position:relative;flex:1;min-width:0;overflow:hidden}
+#developer #dw-highlight{position:absolute;top:0;left:0;pointer-events:none;user-select:none;white-space:pre;font:13px/21px Consolas,monospace;tab-size:4;padding:13px;margin:0;color:transparent;background:none}
+#dw-highlight mark{display:inline-block;font:inherit;background:#a45b23;color:transparent;outline:1px solid #ffc184;border-radius:2px;padding:0}
+#developer .de-buffer #dw-editor{position:relative;min-width:0}
+#developer .de-inline .dw-btn{justify-content:center;min-height:30px;min-width:30px;padding:5px 7px;font-size:12px;border-color:transparent;background:transparent;color:var(--muted)}
+#developer .de-inline .dw-btn:hover{color:var(--key);background:var(--hover);border-color:var(--line)}
+#developer .de-inline .dw-btn[aria-pressed=true]{color:var(--key);background:var(--accent-bg);border-color:var(--ring)}
+#developer #dw-findbar{padding:8px 9px;border:var(--rule);border-radius:11px;background:var(--paper)}
+#developer #dw-findbar input{flex:1 1 124px;padding:6px 9px;background:var(--surface);font-size:13px;font-family:Consolas,monospace}
+#dw-match{font-size:11.5px;line-height:1.4;padding:0 4px;color:var(--muted);font-variant-numeric:tabular-nums}
+#dw-replacer{margin-top:7px}
+#developer #dw-replacer button,#developer #dw-goto{background:var(--surface);border-color:var(--line);color:var(--ink)}
+#developer #dw-selection{padding:7px 10px;background:var(--accent-bg);border-radius:10px;gap:6px;color:var(--key)}
+#dw-selection strong{font:600 12px/1.3 "Segoe UI",sans-serif}
+#developer #dw-selection .dw-btn{min-height:29px;font-size:12px;padding:5px 8px}
+#developer #dw-editor::selection{background:#386067;color:white}
+@container(max-width:455px){
+  #dw-findbar #dw-find-options{order:3;flex:1 0 100%;justify-content:flex-end}
+  #developer .dw-filebar strong{flex-basis:100%}
+  #developer #dw-replacer input{flex-basis:100%}
+}
 #dw-completion{padding:11px;background:color-mix(in srgb,#61af89 10%,var(--surface));border:var(--rule);border-radius:10px}
 #dw-completion pre{margin:8px 0 0;max-height:120px;overflow:auto;white-space:pre-wrap;font:13px/1.5 Consolas,monospace;color:var(--good)}
 #dw-main{container-type:inline-size}
