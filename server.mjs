@@ -147,10 +147,10 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
           }
         };
         await Promise.all(Array.from({length:Math.min(3,pending.length)},inspect));
-        return send({version:v.version,endpoint:base,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.filter(local).map(m=>{
+        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.filter(local).map(m=>{
           const p=ps.models.find(p=>p.name===m.name || p.digest && p.digest===m.digest);
           return {name:m.name,digest:m.digest,size:m.size,caps:m.capabilities,context:m.context,quant:m.details?.quantization_level,ram:p?.size||0,vram:p?.size_vram||0};
-        })});
+        }),endpoint:base});
       }
       if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work','/registry','/try'].includes(req.url)) fail('Percorso non disponibile.',404);
       if(req.headers['content-type']!=='application/json' || req.headers['x-lamadesk']!=='1') fail('Richiesta non valida.',403);
