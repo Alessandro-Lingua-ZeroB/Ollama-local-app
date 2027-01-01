@@ -91,7 +91,7 @@ Per verificare il workspace esegui `node test-work.mjs`, `node test-agent.mjs` e
 - **curl** ha una versione per Bash e Zsh e una per PowerShell, che usa `curl.exe` perché in Windows PowerShell 5.1 `curl` è un altro comando.
 - Gli esempi **Python** e **JavaScript** in formato Ollama non hanno dipendenze e funzionano con Python 3.8 e Node.js 18 o successivi. Quelli in formato OpenAI usano il pacchetto `openai`, che oggi richiede Python 3.10 o Node.js 22. Installalo una volta con il comando indicato. L'installazione usa la rete.
 - **Chiamata a strumento** usa `get_temperature`, una funzione dimostrativa con valori fissi per Roma, Milano e Napoli. Il modello sceglie se chiamarla e con quali argomenti. Nel tuo programma sostituisci la funzione con una fonte reale. Con curl il secondo comando contiene una chiamata già compilata, utile per vedere il formato del risultato.
-- Nei modelli che ragionano, gli esempi in formato Ollama inviano `"think": false` per una risposta più rapida. Toglilo se vuoi che il modello ragioni prima di rispondere.
+- Nei modelli che ragionano, gli esempi chiedono una risposta diretta, più rapida, con `"think": false` nel formato Ollama e `"reasoning_effort": "none"` nel formato OpenAI. Togli il campo se vuoi che il modello ragioni prima di rispondere.
 - Le prove passano dal server di LamaDesk, che accetta solo modelli locali e queste richieste. Gli esempi copiati chiamano Ollama direttamente e non passano dai controlli di LamaDesk. Il testo della prova non viene salvato.
 - Una pagina web pubblicata su un altro dominio può chiamare Ollama solo se la sua origine è indicata nella variabile `OLLAMA_ORIGINS`.
 

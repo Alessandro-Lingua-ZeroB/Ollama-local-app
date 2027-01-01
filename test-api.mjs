@@ -1,6 +1,6 @@
 // Esegue gli esempi API così come vengono copiati, con curl, PowerShell, Python e Node.js.
 // Senza opzioni usa un Ollama simulato. Con --real=MODELLO usa Ollama sulla porta 11434,
-// oppure quella indicata con --port, e --embed=MODELLO aggiunge gli embedding.
+// oppure quella indicata con --port, e --embed=MODELLO aggiunge gli embedding. --task=tools limita la prova.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
@@ -14,7 +14,7 @@ import {apiPage} from './public/api.js';
 import {dashboard} from './server.mjs';
 
 const option=name=>process.argv.find(x=>x.startsWith('--'+name+'='))?.slice(name.length+3);
-const real=option('real'),embedModel=option('embed'),windows=process.platform==='win32';
+const real=option('real'),embedModel=option('embed'),only=option('task'),windows=process.platform==='win32';
 const folder=mkdtempSync(join(tmpdir(),'lama-examples-'));
 const modules=[process.env.LAMADESK_NODE_MODULES,join(fileURLToPath(new URL('.',import.meta.url)),'node_modules')].find(x=>x&&existsSync(join(x,'openai')));
 if(modules)symlinkSync(modules,join(folder,'node_modules'),'junction');
@@ -38,6 +38,9 @@ const delicate='L\'app "costa" 5€? $HOME `id` $(id) %PATH% C:\\temp\\n è cos�
     }
   }
   assert.equal(apiRequest({style:'ollama',task:'chat',model:'a'}).body.think,undefined);
+  assert.equal(apiRequest({style:'ollama',task:'chat',model:'a',thinking:true}).body.think,false);
+  assert.equal(apiRequest({style:'openai',task:'chat',model:'a',thinking:true}).body.reasoning_effort,'none');
+  assert.equal(apiRequest({style:'openai',task:'embed',model:'a',thinking:true}).body.reasoning_effort,undefined);
   assert.equal(examples({style:'ollama',task:'chat',model:'a',language:'python',windows:true}).at(-1).code,'python esempio.py');
   assert.match(examples({style:'ollama',task:'chat',model:'a',endpoint:'http://127.0.0.1:11439'})[0].code,/127\.0\.0\.1:11439\/api\/chat/);
   assert.equal(supports({caps:['completion']},'tools'),false);
@@ -60,7 +63,7 @@ function mockReply(path,data){
     const vector=[.1,.2,.3];
     return {object:'list',model:data.model,data:[{object:'embedding',index:0,embedding:data.encoding_format==='base64'?Buffer.from(new Float32Array(vector).buffer).toString('base64'):vector}],usage:{prompt_tokens:3,total_tokens:3}};
   }
-  const allowed=openaiStyle?['model','messages','tools','stream']:['model','messages','tools','stream','think'];
+  const allowed=openaiStyle?['model','messages','tools','stream','reasoning_effort']:['model','messages','tools','stream','think'];
   for(const key of Object.keys(data))assert.ok(allowed.includes(key),'Campo inatteso '+key);
   let message={role:'assistant',content:'La città è pronta.'};
   if(data.tools){
@@ -161,7 +164,7 @@ try{
     const thinking=!!info.capabilities?.includes('thinking');
     for(const [style] of styles)for(const [task] of tasks){
       const model=task==='embed'?embedModel:real;
-      if(!model||task==='tools'&&!info.capabilities.includes('tools'))continue;
+      if(!model||only&&task!==only||task==='tools'&&!info.capabilities.includes('tools'))continue;
       for(const [language] of languages){
         if(!ready(style,language)){console.log('Saltato · '+style+' '+language);continue}
         const outputs=await execute(language,examples({endpoint,style,task,model,language,thinking:thinking&&task!=='embed'}),'real-'+style+'-'+task+'-'+language);
@@ -171,7 +174,7 @@ try{
     }
     web=dashboard(port,mkdtempSync(join(tmpdir(),'lama-real-')));web.listen(0,'127.0.0.1');await once(web,'listening');
     const {view}=await page(web.address().port,[real]);
-    for(const [style] of styles)for(const task of ['chat','stream',...(info.capabilities.includes('tools')?['tools']:[])]){
+    for(const [style] of styles)for(const task of ['chat','stream',...(info.capabilities.includes('tools')?['tools']:[])].filter(t=>!only||t===only)){
       await view.handle('api-style',style);await view.handle('api-task',task);await view.run();
       assert.ok(!view.trial.error,view.trial.error);
       console.log('Prova dall’app · '+style+' · '+task+' · '+view.trial.steps.map(s=>s.call?'strumento '+JSON.stringify(s.call.args)+' → '+s.result:'risposta '+JSON.stringify(s.text.slice(0,120))).join(' | ')+(view.trial.note?' | '+view.trial.note:''));

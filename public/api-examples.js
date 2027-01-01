@@ -8,7 +8,7 @@ export const maxRounds=5;
 export const starters={
   chat:'Spiega in una frase a cosa serve un modello linguistico locale.',
   stream:'Scrivi tre consigli brevi per chi prova un modello locale.',
-  tools:'Quanti gradi ci sono a Roma?',
+  tools:'Che temperatura fa adesso a Roma?',
   embed:'Come aggiorno i driver della scheda grafica?'
 };
 
@@ -39,7 +39,8 @@ export function apiRequest({style,task,model,prompt='',messages,thinking=false})
   // Ollama streams by default on /api, while /v1 follows the OpenAI default.
   if(!openai)body.stream=task==='stream';
   else if(task==='stream')body.stream=true;
-  if(!openai&&thinking)body.think=false;
+  // Thinking models answer at once. Both fields come from the Ollama documentation.
+  if(thinking)openai?body.reasoning_effort='none':body.think=false;
   return {path:openai?'/v1/chat/completions':'/api/chat',body};
 }
 
@@ -87,7 +88,8 @@ export function literal(value,lang='json',pad=''){
   if(!flat.includes('\n')&&pad.length+flat.length<=84)return flat;
   return open+'\n'+rows.map(row=>inner+row).join(',\n')+'\n'+pad+end;
 }
-const named=(body,lang)=>Object.entries(body).map(([k,v])=>'    '+k+'='+literal(v,lang,'    ')+',\n').join('');
+const named=(body,lang,pad='    ')=>Object.entries(body).map(([k,v])=>pad+k+'='+literal(v,lang,pad)+',\n').join('');
+const looped=body=>({...body,messages:ref('messages'),tools:ref('tools')});
 
 function curl(url,body,shell,stream){
   const json=literal(body);
@@ -121,7 +123,7 @@ function python({url,base,style,task,body}){
     if(task==='chat')return head+'response = client.chat.completions.create(\n'+named(body,'python')+')\nprint(response.choices[0].message.content)\n';
     if(task==='stream')return head+'stream = client.chat.completions.create(\n'+named(body,'python')+')\nfor chunk in stream:\n    if chunk.choices:\n        print(chunk.choices[0].delta.content or "", end="", flush=True)\nprint()\n';
     return 'import json\n\n'+head+'\n'+pythonTool+'messages = '+literal(body.messages,'python')+'\n\nfor _ in range('+maxRounds+'):\n    response = client.chat.completions.create(\n'+
-      '        model='+JSON.stringify(body.model)+', messages=messages, tools=tools\n    )\n    message = response.choices[0].message\n    messages.append(message)\n    if not message.tool_calls:\n        break\n'+
+      named(looped(body),'python','        ')+'    )\n    message = response.choices[0].message\n    messages.append(message)\n    if not message.tool_calls:\n        break\n'+
       '    for call in message.tool_calls:\n        arguments = json.loads(call.function.arguments)\n        if call.function.name == "get_temperature":\n            result = get_temperature(arguments.get("city"))\n        else:\n            result = "Strumento sconosciuto"\n'+
       '        print("Strumento:", call.function.name, arguments, "->", result)\n        messages.append({"role": "tool", "tool_call_id": call.id, "content": result})\n\nprint(message.content)\n';
   }
@@ -133,7 +135,7 @@ function python({url,base,style,task,body}){
     if(task==='chat')return start+'    answer = json.load(response)\nprint(answer["message"]["content"])\n';
     return start+'    for line in response:\n        part = json.loads(line)\n        if "error" in part:\n            raise RuntimeError(part["error"])\n        print(part["message"]["content"], end="", flush=True)\nprint()\n';
   }
-  return head+'\n'+pythonTool+'messages = '+literal(body.messages,'python')+'\n\n\ndef chat():\n    body = '+literal({...body,messages:ref('messages'),tools:ref('tools')},'python','    ')+'\n'+request('body','    ')+'        return json.load(response)["message"]\n\n\n'+
+  return head+'\n'+pythonTool+'messages = '+literal(body.messages,'python')+'\n\n\ndef chat():\n    body = '+literal(looped(body),'python','    ')+'\n'+request('body','    ')+'        return json.load(response)["message"]\n\n\n'+
     'for _ in range('+maxRounds+'):\n    message = chat()\n    messages.append(message)\n    if not message.get("tool_calls"):\n        break\n    for call in message["tool_calls"]:\n        name = call["function"]["name"]\n        arguments = call["function"]["arguments"]\n'+
     '        if name == "get_temperature":\n            result = get_temperature(arguments.get("city"))\n        else:\n            result = "Strumento sconosciuto"\n        print("Strumento:", name, arguments, "->", result)\n        messages.append({"role": "tool", "tool_name": name, "content": result})\n\nprint(message["content"])\n';
 }
@@ -145,7 +147,7 @@ function javascript({url,base,style,task,body}){
     if(task==='embed')return head+'const response = await client.embeddings.create('+payload+');\nconst vector = response.data[0].embedding;\nconsole.log(vector.length, "dimensioni:", vector.slice(0, 5));\n';
     if(task==='chat')return head+'const response = await client.chat.completions.create('+payload+');\nconsole.log(response.choices[0].message.content);\n';
     if(task==='stream')return head+'const stream = await client.chat.completions.create('+payload+');\nfor await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.content ?? "");\nconsole.log();\n';
-    return head+jsTool+'const messages = '+literal(body.messages,'javascript')+';\n\nlet message;\nfor (let round = 0; round < '+maxRounds+'; round++) {\n  const response = await client.chat.completions.create({\n    model: '+JSON.stringify(body.model)+', messages, tools\n  });\n'+
+    return head+jsTool+'const messages = '+literal(body.messages,'javascript')+';\n\nlet message;\nfor (let round = 0; round < '+maxRounds+'; round++) {\n  const response = await client.chat.completions.create('+literal(looped(body),'javascript','  ')+');\n'+
       '  message = response.choices[0].message;\n  messages.push(message);\n  if (!message.tool_calls?.length) break;\n  for (const call of message.tool_calls) {\n    const args = JSON.parse(call.function.arguments);\n    const result = call.function.name === "get_temperature" ? getTemperature(args.city) : "Strumento sconosciuto";\n'+
       '    console.log("Strumento:", call.function.name, args, "->", result);\n    messages.push({ role: "tool", tool_call_id: call.id, content: result });\n  }\n}\nconsole.log(message.content);\n';
   }
@@ -156,7 +158,7 @@ function javascript({url,base,style,task,body}){
     if(task==='chat')return start+'const answer = await response.json();\nconsole.log(answer.message.content);\n';
     return start+'\nconst decoder = new TextDecoder();\nlet buffer = "";\nfor await (const chunk of response.body) {\n  buffer += decoder.decode(chunk, { stream: true });\n  const lines = buffer.split("\\n");\n  buffer = lines.pop();\n  for (const line of lines) {\n    const part = JSON.parse(line);\n    if (part.error) throw new Error(part.error);\n    process.stdout.write(part.message.content);\n  }\n}\nconsole.log();\n';
   }
-  return jsTool+'const messages = '+literal(body.messages,'javascript')+';\n\nasync function chat() {\n  const body = '+literal({...body,messages:ref('messages'),tools:ref('tools')},'javascript','  ')+';\n'+send('body','  ')+'  return (await response.json()).message;\n}\n\n'+
+  return jsTool+'const messages = '+literal(body.messages,'javascript')+';\n\nasync function chat() {\n  const body = '+literal(looped(body),'javascript','  ')+';\n'+send('body','  ')+'  return (await response.json()).message;\n}\n\n'+
     'let message;\nfor (let round = 0; round < '+maxRounds+'; round++) {\n  message = await chat();\n  messages.push(message);\n  if (!message.tool_calls?.length) break;\n  for (const call of message.tool_calls) {\n    const { name, arguments: args } = call.function;\n    const result = name === "get_temperature" ? getTemperature(args.city) : "Strumento sconosciuto";\n'+
     '    console.log("Strumento:", name, args, "->", result);\n    messages.push({ role: "tool", tool_name: name, content: result });\n  }\n}\nconsole.log(message.content);\n';
 }
