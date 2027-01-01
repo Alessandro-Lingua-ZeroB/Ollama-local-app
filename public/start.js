@@ -38,7 +38,7 @@ function dateLabel(t,lang){
   return new Intl.DateTimeFormat(lang,today?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short'}).format(d);
 }
 
-export function startView({icon,logo,repos,chats,models,favorites,preferred,term='',scope='recent',lang='it',online}){
+export function startView({icon,logo,repos,chats,models,favorites,preferred,term='',scope='recent',lang='it',setup=''}){
   const head=(symbol,title,extra='')=>'<div class="ds-head">'+icon(symbol)+'<h2>'+esc(title)+'</h2>'+extra+'</div>';
   const group=(title,rows)=>rows.length?'<section class="ds-group"><h2>'+title+'</h2>'+rows.join('')+'</section>':'';
   const query=term.trim();
@@ -80,9 +80,8 @@ export function startView({icon,logo,repos,chats,models,favorites,preferred,term
   const blank={recent:'Qui ritroverai le tue conversazioni salvate.',draft:'Non hai bozze da riprendere.',star:'Aggiungi una chat alle preferite per ritrovarla qui.',mark:'Salva un messaggio nei segnalibri per riaprirlo da qui.'};
   const content=threads.length?'<div class="ds-threads">'+threads.map(thread).join('')+'</div>':
     empty(blank[scope],scope==='recent'?action('new',icon('plus')+' Nuova chat','','soft'):action('startFilter','Mostra recenti','recent','soft'));
-  return '<div class="ds-pair"><section class="ds-card">'+head('code','Workspace Dev',action('work',repo?.active?'Riprendi':'Apri workspace'))+projectBody+'</section>'+
+  return setup+'<div class="ds-pair"><section class="ds-card">'+head('code','Workspace Dev',action('work',repo?.active?'Riprendi':'Apri workspace'))+projectBody+'</section>'+
     '<section class="ds-card">'+head('chat','Conversazioni',action('search','Cerca nelle chat'))+tabs+content+'</section></div>'+
-    '<section class="ds-models">'+head('box','Modelli locali',action('home','Libreria '+icon('right')))+
-    (local.length?'<div class="ds-grid">'+local.slice(0,3).map(model).join('')+'</div>':
-      empty(online?'Non ci sono modelli installati.':'Ollama è offline. Puoi comunque aprire le chat e i file locali.',online?action('home','Esplora i modelli','','soft'):action('reconnect','Riprova','','soft')))+'</section>';
+    (local.length?'<section class="ds-models">'+head('box','Modelli locali',action('home','Libreria '+icon('right')))+
+      '<div class="ds-grid">'+local.slice(0,3).map(model).join('')+'</div></section>':'');
 }

@@ -15,13 +15,16 @@ const models=['qwen','coder','writer','offline'].map(id=>({id,name:id,installed:
 const favorites=new Set(['writer']);
 assert.deepEqual(startModels(models,favorites,'qwen').map(x=>x.id),['qwen','writer','coder']);
 const repos=[{root:'C:\\Sorgenti\\Demo',name:'Demo & Co',branch:'feature/<test>'}];
-const display=(extra={})=>startView({icon:()=>'',logo:()=>'',chats,repos,models,favorites,online:true,...extra});
+const display=(extra={})=>startView({icon:()=>'',logo:()=>'',chats,repos,models,favorites,...extra});
 assert.match(display(),/Demo &amp; Co/);
 assert.match(display({term:'Sorgenti demo'}),/feature\/&lt;test&gt;/);
 assert.match(display({scope:'mark'}),/data-id="new:1"/);
 assert.doesNotMatch(display({scope:'mark'}),/<script>|reserved/);
 assert.doesNotMatch(display({term:'privat'}),/Conversazione private/);
-assert.match(display({repos:[],models:[],online:false}),/Ollama è offline/);
+const first=display({repos:[],models:[],setup:'<section>Guida</section>'});
+assert.ok(first.startsWith('<section>Guida</section>'));
+assert.doesNotMatch(first,/Modelli locali/);
+assert.doesNotMatch(display({term:'demo',setup:'<section>Guida</section>'}),/Guida/);
 assert.match(display({repos:[{...repos[0],active:true,changes:3,drafts:2}]}),/2 bozze/);
 
 const code='alpha Alpha alphabet $alpha .[a] αalpha α\nseconda\n';
