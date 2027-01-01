@@ -5,6 +5,7 @@ import {snapshot} from './public/registry.js';
 import {createWorkspace,editSchema} from './workspace.mjs';
 import {planSchema} from './public/agent.js';
 import {reviewSchema} from './public/git-review.js';
+import {apiRequest,styles,supports,tasks} from './public/api-examples.js';
 import {createVault,helper} from './vault.mjs';
 import {readdirSync} from 'node:fs';
 import {homedir,cpus} from 'node:os';
@@ -31,7 +32,7 @@ function gpu(){
 }
 const ticks=()=>cpus().reduce(([idle,total],c)=>[idle+c.times.idle,total+Object.values(c.times).reduce((a,b)=>a+b,0)],[0,0]);
 const pkg=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8'));
-const protocolVersion=6;
+const protocolVersion=7;
 const host = '127.0.0.1';
 // The Windows desktop shell connects to port 3210. Environment overrides apply
 // to web mode only unless an explicit --port argument is passed.
@@ -58,6 +59,7 @@ const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/c
   '/catalog.js':['catalog.js','text/javascript'],'/sizing.js':['sizing.js','text/javascript'],
   '/explorer.js':['explorer.js','text/javascript'],'/explorer.css':['explorer.css','text/css'],
   '/editor.js':['editor.js','text/javascript'],
+  '/api.js':['api.js','text/javascript'],'/api-examples.js':['api-examples.js','text/javascript'],'/api.css':['api.css','text/css'],
   '/guide.js':['guide.js','text/javascript'],'/i18n.js':['i18n.js','text/javascript'],'/studio.css':['studio.css','text/css'],
   '/work.js':['work.js','text/javascript'],'/work.css':['work.css','text/css'],
   '/extra.css':['extra.css','text/css'],'/render.js':['render.js','text/javascript'],'/sw.js':['sw.js','text/javascript'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],'/app.js':['app.js','text/javascript'], '/art.js':['art.js','text/javascript'],
@@ -145,12 +147,12 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
           }
         };
         await Promise.all(Array.from({length:Math.min(3,pending.length)},inspect));
-        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.filter(local).map(m=>{
+        return send({version:v.version,endpoint:base,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.filter(local).map(m=>{
           const p=ps.models.find(p=>p.name===m.name || p.digest && p.digest===m.digest);
           return {name:m.name,digest:m.digest,size:m.size,caps:m.capabilities,context:m.context,quant:m.details?.quantization_level,ram:p?.size||0,vram:p?.size_vram||0};
         })});
       }
-      if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work','/registry'].includes(req.url)) fail('Percorso non disponibile.',404);
+      if(req.method!=='POST'||!['/ask','/unload','/desk','/install','/custom','/vectors','/work','/registry','/try'].includes(req.url)) fail('Percorso non disponibile.',404);
       if(req.headers['content-type']!=='application/json' || req.headers['x-lamadesk']!=='1') fail('Richiesta non valida.',403);
       const parts=[]; let bytes=0;
       for await (const chunk of req){ bytes+=chunk.length; if(bytes>(req.url==='/desk'?350:96)*1024*1024)fail('Allegato troppo grande.',413);parts.push(chunk); }
@@ -218,6 +220,22 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         if(caps.includes('embedding'))await json('/api/embed',{model,input:[],keep_alive:0});
         else await json('/api/generate',{model,keep_alive:0,stream:false});
         return send({ok:true});
+      }
+      if(req.url==='/try'){
+        const {style,task,prompt,messages}=data;
+        if(!styles.some(([id])=>id===style)||!tasks.some(([id])=>id===task))fail('Richiesta API non valida.');
+        if(!supports({caps},task)||task!=='embed'&&!caps.includes('completion'))fail('Questo modello non supporta il tipo di richiesta scelto.');
+        // Only the tool trial continues a conversation. Ollama validates the message fields.
+        if(messages!==undefined&&(task!=='tools'||!Array.isArray(messages)||!messages.length||messages.length>40||
+          messages.some(m=>!['user','assistant','tool'].includes(m?.role))||JSON.stringify(messages).length>100000))fail('Messaggi non validi.');
+        if(messages===undefined&&(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000))fail('Scrivi un messaggio fino a 8.000 caratteri.');
+        const plan=apiRequest({style,task,model,prompt,messages,thinking:caps.includes('thinking')});
+        lease=await manage(model,entry.size,data.profile,json);
+        const answer=await call(plan.path,plan.body);
+        res.writeHead(200,{'Content-Type':(task!=='stream'?'application/json':style==='openai'?'text/event-stream':'application/x-ndjson')+'; charset=utf-8'});
+        for await(const part of answer.body){if(res.destroyed)break;if(!res.write(part))await once(res,'drain',{signal:ac.signal})}
+        await lease.finish();lease=null;
+        return res.end();
       }
       const text=typeof data.text==='string'?data.text.trim():'';
       if(text.length>50000)fail('Testo troppo lungo. Riduci il messaggio a 50.000 caratteri.');

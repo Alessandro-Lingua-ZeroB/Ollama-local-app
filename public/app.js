@@ -2,6 +2,7 @@ import {activities,specialized as solo,matchesWords,selectModels,draftIssue,alte
 import {developer} from './work.js';
 import {startView} from './start.js';
 import {explorer} from './explorer.js';
+import {apiPage} from './api.js';
 import {profiles} from './sizing.js';
 import {landscape} from './art.js';
 import {format,highlight,compare,diagrams} from './render.js';
@@ -17,6 +18,7 @@ const paths={
   play:'M6 4v16l13-8z',
   history:'M3 4v6h6M3 10a9 9 0 1 1 1 7m8-10v6l4 2',
   code:'M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18',
+  api:'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2m3 5 3 3-3 3m6 0h4',
   folder:'M2.5 6q0-2 2-2H10l2.5 3h7q2 0 2 2v9q0 2-2 2h-15q-2 0-2-2Z',
   spark:'M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6',
   arena:'M4 3h16v16H4zM12 3v16m-5 3h10M7 8v5m10-3v5',
@@ -195,7 +197,7 @@ function renderLibrary(){
   $('#allCount').textContent=library.catalog.families.size;
   $('#favCount').textContent=[...favorites].filter(id=>byId(id)).length;
   $('#ramCount').textContent=count(m=>m.ram);
-  const title={overview:'Inizio',work:'Workspace Dev',home:'Modelli',fav:'Preferiti',ram:'In memoria',chat:'Chat'}[page];
+  const title={overview:'Inizio',work:'Workspace Dev',home:'Modelli',fav:'Preferiti',ram:'In memoria',chat:'Chat',api:'API'}[page];
   $('#current').textContent=title;
   const shortcut=page==='work'?'Ctrl Shift P':'Ctrl P';
   $('.quick-open kbd').textContent=shortcut;
@@ -207,6 +209,7 @@ function renderLibrary(){
   });
   if(page==='chat'||page==='work'){translateUI();return}
   if(page==='overview'){renderStart();translateUI();return}
+  if(page==='api'){developerApi.show();translateUI();return}
   const subset=models.filter(m=>page==='fav'?favorites.has(m.id):page==='ram'?m.ram:true);
   const installed=subset.filter(m=>m.installed);
   $('#heading').textContent=page==='home'?'Catalogo Ollama':title;
@@ -374,6 +377,8 @@ $('#recents').ondragend=()=>$('#dropzones').hidden=true;
 $('#dropzones').ondragover=e=>e.preventDefault();
 $('#dropzones').ondrop=e=>{e.preventDefault();const c=chat(e.dataTransfer.getData('text/plain'));if(c&&e.target.dataset.drop!==undefined){c.folder=e.target.dataset.drop;persist(c);history()}$('#dropzones').hidden=true};
 const workspace=developer({api,desk,models:()=>models,settings:()=>cfg,generate:simple,enqueue,toast,copy,download,icon});
+const developerApi=apiPage({api,models:()=>models,settings:()=>cfg,online:()=>online,endpoint:()=>features.endpoint,
+  read,save,update:updateMarkup,copy,btn,icon,windows:/^win/i.test(globalThis.navigator?.platform||'')});
 // WebView2 waits for pending writes before disposing the desktop window.
 if(window.chrome?.webview){
   window.chrome.webview.addEventListener('message',async event=>{
@@ -407,14 +412,14 @@ $('#startQuery').onkeydown=e=>{
   if(e.key==='Enter'){e.preventDefault();body.querySelector('.ds-group [aria-current=true]')?.click()}
 };
 function go(target){
-  const leaving=['chat','work','overview'].includes(target);
+  const outside=['chat','work','overview','api'],leaving=outside.includes(target);
   if(page===libraryPage&&leaving)libraryOffset=window.scrollY||0;
-  const offset=['chat','work','overview'].includes(page)&&target===libraryPage?libraryOffset:0;
+  const offset=outside.includes(page)&&target===libraryPage?libraryOffset:0;
   if(target==='chat'&&page!=='chat')fromStart=page==='overview';
   if(target!=='overview')$('#startQuery').value='';
   close();flush();closeSide();page=target;current=null;hidePanel();$('#chat').innerHTML='';
   $('#split').hidden=page!=='chat';$('#library').hidden=leaving;$('#developer').hidden=page!=='work';
-  $('#overview').hidden=page!=='overview';
+  $('#overview').hidden=page!=='overview';$('#api').hidden=page!=='api';
   if(page==='work')workspace.show();
   if(page==='home')library.detect();
   if(!leaving&&page!==libraryPage){resetLibrary();libraryPage=page}
@@ -956,7 +961,7 @@ function profile(m){
   const o=cfg.profiles?.[m.id]||{};
   const details=library.details(m)+'<p>'+esc(m.desc)+'</p><small>'+esc(m.caps.join(' · '))+'</small>';
   if(!m.installed)return dialog(m.name,details+btn('mc-presets','Profili PC'));
-  form(m.name,details+'<div class="buttons">'+btn('start','Apri',m.id)+btn('custom','Crea variante',m.id)+
+  form(m.name,details+'<div class="buttons">'+btn('start','Apri',m.id)+btn('custom','Crea variante',m.id)+btn('api','Usa via API',m.id)+
     (!solo.includes(m.mode)?btn('arena','Confronta in Arena',m.id):'')+(o.ctx?btn('resetModel','Usa contesto generale',m.id):'')+'</div>'+modelFields(o),async()=>{
     (cfg.profiles??={})[m.id]=getFields();await configure();renderLibrary();hint()
   },'Salva profilo')
@@ -1152,8 +1157,8 @@ function messageMenu(i){
   dialog('Messaggio','<div class="buttons">'+btn('pin',m.pinned?'Rimuovi da fissati':'Fissa',i)+btn('mark',m.mark?'Togli segnalibro':'Segnalibro',i)+btn('branch','Dirama da qui',i)+btn('alternatives','Altre versioni')+btn('memo','Ricorda',i)+'</div>'+(m.sources?'<pre class="sources">'+esc(m.sources)+'</pre>':''))
 }
 function palette(){
-  const commands=[['overview','Inizio'],['work','Workspace Dev'],['new','Nuova chat'],['secret','Chat privata'],['home','Libreria'],['projects','Progetti'],['agents','Assistenti'],['search','Ricerca globale'],['lab','Strumenti e risorse'],['arena','Arena'],['commands','Comandi rapidi'],['data','Backup e ripristino'],['settings','Impostazioni'],['fullscreen','Schermo intero'],...(current?[['switch','Cambia modello'],['canvas','Canvas'],['focus','Modalità Focus'],['gallery','Galleria'],['context','Memoria della chat']]:[])];
-  const icons={overview:'home',work:'code',new:'plus',secret:'private',home:'grid',projects:'folder',agents:'spark',search:'search',lab:'sliders',arena:'arena',commands:'list',data:'drive',settings:'settings',gallery:'vision',switch:'swap'};
+  const commands=[['overview','Inizio'],['work','Workspace Dev'],['api','API per sviluppatori'],['new','Nuova chat'],['secret','Chat privata'],['home','Libreria'],['projects','Progetti'],['agents','Assistenti'],['search','Ricerca globale'],['lab','Strumenti e risorse'],['arena','Arena'],['commands','Comandi rapidi'],['data','Backup e ripristino'],['settings','Impostazioni'],['fullscreen','Schermo intero'],...(current?[['switch','Cambia modello'],['canvas','Canvas'],['focus','Modalità Focus'],['gallery','Galleria'],['context','Memoria della chat']]:[])];
+  const icons={overview:'home',work:'code',api:'api',new:'plus',secret:'private',home:'grid',projects:'folder',agents:'spark',search:'search',lab:'sliders',arena:'arena',commands:'list',data:'drive',settings:'settings',gallery:'vision',switch:'swap'};
   const keys={new:'Ctrl K',search:'Ctrl Shift F',switch:'Ctrl Shift M'};
   dialog('Comandi rapidi','<label class="quick-field">'+icon('search')+'<input autocomplete="off" id="quick" aria-label="Cerca comandi, chat e modelli" placeholder="Cerca comandi, chat e modelli…"></label><div id="actions"></div><small class="quick-help">↑ ↓ &nbsp; Naviga &nbsp; · &nbsp; Invio &nbsp; Apri &nbsp; · &nbsp; Esc &nbsp; Chiudi</small>');
   const quick=$('#quick'),results=$('#actions');
@@ -1208,12 +1213,14 @@ function commands(){
 }
 async function handle(act,id,b){
   if(act.startsWith('mc-'))return library.handle(act,id);
+  if(act.startsWith('api-'))return developerApi.handle(act,id);
   const c=current,m=byId(id),msg=c?.messages[id];
   switch(act){
     case 'close':return close();
     case 'toggle':if(matchMedia('(max-width:860px)').matches){document.body.classList.add('drawer');$('#veil').hidden=false}else document.body.classList.toggle('collapsed');break;
     case 'work':go('work');break;
     case 'overview':go('overview');break;
+    case 'api':if(id)developerApi.select(id);go('api');break;
     case 'visit':go('work');await workspace.visit(id,b?.dataset.target);break;
     case 'startFilter':startScope=id;renderStart();break;
     case 'resetStart':$('#startQuery').value='';renderStart();$('#startQuery').focus();break;
@@ -1379,7 +1386,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     if(busy(current))jobs.find(j=>j.c===current)?.ac.abort();else if(!$('#panel').hidden)hidePanel();else document.body.classList.remove('focus');closeSide()
   }
-  if(e.key==='/'&&!current&&page!=='work'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+  if(e.key==='/'&&!current&&!['work','api'].includes(page)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     const query=$(page==='overview'?'#startQuery':'#query');
     if(document.activeElement!==query){e.preventDefault();query.focus()}
   }
