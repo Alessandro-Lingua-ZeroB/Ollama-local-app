@@ -79,6 +79,24 @@ Conversazione della repo (ultimi 80 messaggi), istruzioni, percorsi e copie dei 
 
 Per verificare il workspace esegui `node test-work.mjs`, `node test-agent.mjs`, `node test-git-review.mjs` e `node test-git-compat.mjs` nella cartella dell'app. Usano dati sintetici, una repo temporanea e un’interfaccia simulata. Per provare l’agente con Ollama usa `node test-agent.mjs --real` con Qwen 2.5 Coder 7B oppure `node test-agent.mjs --real --small` con Qwen 3.5 4B. Le due prove richiedono il modello già installato e la porta locale 11446 libera. Lanciane una alla volta. Il test verifica la revisione di una somma errata, controlla la correzione proposta prima di eseguirla e verifica il ripristino del file iniziale.
 
+## API per sviluppatori
+
+**API** nel menu laterale mostra come chiamare Ollama dal tuo codice con il modello che scegli. Puoi aprirla anche da **Ctrl+P** o con **Usa via API** nel profilo di un modello installato.
+
+1. Scegli il modello e il formato. **Ollama** usa l'API nativa su `http://127.0.0.1:11434/api`. **Compatibile OpenAI** usa `http://127.0.0.1:11434/v1/` ed è adatto agli strumenti che accettano un indirizzo OpenAI personalizzato. In questo caso inserisci una chiave qualsiasi, perché Ollama in locale la ignora.
+2. Scegli **Risposta completa**, **Streaming**, **Chiamata a strumento** o **Embedding**. Se il modello non dichiara la capacità richiesta, la pagina propone i modelli installati compatibili.
+3. Scrivi il messaggio e premi **Invia richiesta** o **Ctrl+Invio**. Il riquadro mostra la risposta, la durata e il JSON inviato e ricevuto. Il corpo della richiesta è lo stesso dell'esempio da copiare.
+4. Copia il codice per curl, Python o JavaScript. Modello, messaggio e indirizzo sono già compilati.
+
+- **curl** ha una versione per Bash e Zsh e una per PowerShell, che usa `curl.exe` perché in Windows PowerShell 5.1 `curl` è un altro comando.
+- Gli esempi **Python** e **JavaScript** in formato Ollama non hanno dipendenze e funzionano con Python 3.8 e Node.js 18 o successivi. Quelli in formato OpenAI usano il pacchetto `openai`, che oggi richiede Python 3.10 o Node.js 22. Installalo una volta con il comando indicato. L'installazione usa la rete.
+- **Chiamata a strumento** usa `get_temperature`, una funzione dimostrativa con valori fissi per Roma, Milano e Napoli. Il modello sceglie se chiamarla e con quali argomenti. Nel tuo programma sostituisci la funzione con una fonte reale. Con curl il secondo comando contiene una chiamata già compilata, utile per vedere il formato del risultato.
+- Nei modelli che ragionano, gli esempi chiedono una risposta diretta, più rapida, con `"think": false` nel formato Ollama e `"reasoning_effort": "none"` nel formato OpenAI. Togli il campo se vuoi che il modello ragioni prima di rispondere.
+- Le prove passano dal server di LamaDesk, che accetta solo modelli locali e queste richieste. Gli esempi copiati chiamano Ollama direttamente e non passano dai controlli di LamaDesk. Il testo della prova non viene salvato.
+- Una pagina web pubblicata su un altro dominio può chiamare Ollama solo se la sua origine è indicata nella variabile `OLLAMA_ORIGINS`.
+
+Per verificare gli esempi esegui `node test-api.mjs`. Il test li avvia davvero con i linguaggi disponibili, contro un Ollama simulato. Gli esempi OpenAI richiedono i pacchetti `openai` per Python e Node.js, altrimenti vengono saltati. Con `node test-api.mjs --real=qwen3.5:4b --embed=qwen3-embedding:0.6b` usi i modelli installati nel tuo Ollama.
+
 ## Primo avvio e aggiornamenti
 
 1. Se la vecchia versione è aperta, attendi il salvataggio, chiudi le schede e arresta il suo terminale con Ctrl+C. Se usi lo ZIP estrai l'intero pacchetto. Per gli aggiornamenti futuri conserva la cartella nascosta `.lamadesk` insieme al server.
@@ -196,7 +214,7 @@ Il client usa moduli JavaScript, HTML e CSS locali. Il server richiede Node.js c
 
 Canvas cerca Monaco in `node_modules/monaco-editor/min/vs` e poi nell'installazione locale di Microsoft Office 16 (ACCMonaco). Se il caricamento fallisce resta disponibile l'editor di base. Evidenziazione avanzata, formule e diagrammi vengono cercati nella cartella locale rich dell'estensione Markdown nettrash.md-vscode oppure in vendor. Non sono inclusi nello ZIP. In loro assenza resta il testo sorgente. Per i PDF si usa il visualizzatore del browser con il testo estratto a seguire.
 
-Per verifiche dalla cartella del progetto usa `npm run verify` (oppure `npm run check` per la sintassi di JavaScript e Python, le risorse HTML, i file serviti e gli import, poi `npm test` per eseguire tutti i file di test in sequenza). I singoli test restano disponibili: `node test.mjs`, `node test-catalog.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs`, `node test-vault.mjs`, `node test-hardening.mjs` e gli altri file `test-*.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Il workflow GitHub Actions in `.github/workflows/ci.yml` esegue gli stessi controlli su Windows, Ubuntu e macOS con Node.js 24.
+Per verifiche dalla cartella del progetto usa `npm run verify` (oppure `npm run check` per la sintassi di JavaScript e Python, le risorse HTML, i file serviti e gli import, poi `npm test` per eseguire tutti i file di test in sequenza). I singoli test restano disponibili: `node test.mjs`, `node test-catalog.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs`, `node test-vault.mjs`, `node test-hardening.mjs`, `node test-api.mjs` e gli altri file `test-*.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Il workflow GitHub Actions in `.github/workflows/ci.yml` esegue gli stessi controlli su Windows, Ubuntu e macOS con Node.js 24.
 
 - `node test-setup.mjs` verifica la guida al primo avvio per ogni sistema con percorsi e servizi simulati.
 - `node test-registry.mjs` simula un aggiornamento di tutti i tag inclusi e verifica pesi, contesti, compatibilità e gestione degli errori.
