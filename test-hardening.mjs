@@ -211,7 +211,7 @@ const temp=prefix=>mkdtempSync(join(tmpdir(),prefix));
     assert.match(home.headers.get('content-security-policy'),/default-src 'self'/);
     const health=await (await fetch(base+'/health')).json();
     assert.equal(health.app,'LamaDesk');
-    assert.equal(health.version,6);
+    assert.equal(health.version,7);
     assert.equal(health.release,JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version);
     const i18n=await fetch(base+'/i18n.js');
     assert.equal(i18n.status,200);

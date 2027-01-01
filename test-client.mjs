@@ -101,6 +101,11 @@ try{
  element('#activitySelect').onchange({target:{value:'code'}});
  assert.match(element('#activities').innerHTML,/data-id="code" aria-pressed="true"/);
  await click('work');
+ await click('api',model);
+ assert.equal(element('#api').hidden,false);assert.equal(element('#library').hidden,true);assert.equal(element('#developer').hidden,true);
+ assert.match(element('#apiCode').innerHTML,/127\.0\.0\.1:11434\/api\/chat/);assert.match(element('#apiCode').innerHTML,/qwen3\.5:4b/);
+ await click('api-task','tools');assert.match(element('#apiNotice').innerHTML,/non dichiara di supportare/);
+ await click('api-task','chat');
  await click('start',model);
  await click('backLibrary');
  assert.equal(element('#library').hidden,false);

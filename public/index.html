@@ -6,7 +6,7 @@
 <title>LamaDesk · Modelli locali</title>
 <link rel="icon" href="/lama.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/extra.css"><link rel="stylesheet" href="/work.css"><link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/agent.css"><link rel="stylesheet" href="/start.css">
-<link rel="stylesheet" href="/explorer.css">
+<link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/api.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body class="boot"><div id="boot">LamaDesk · Apertura archivio…</div>
@@ -23,6 +23,7 @@
     <button data-page="fav"><i data-icon="star"></i>Preferiti<b id="favCount"></b></button>
     <button data-page="ram"><i data-icon="cpu"></i>In memoria<b id="ramCount"></b></button>
     <button data-page="work"><i data-icon="code"></i>Workspace Dev</button>
+    <button data-page="api"><i data-icon="api"></i>API</button>
     <button data-do="agents"><i data-icon="spark"></i>Assistenti</button>
     <button data-do="projects"><i data-icon="folder"></i>Progetti</button>
     <button data-do="arena"><i data-icon="arena"></i>Arena</button>
@@ -77,7 +78,7 @@
   <div id="grid"></div>
   <button class="soft" id="moreModels" data-do="mc-more" hidden>Mostra altri modelli</button>
 </section>
-<section id="developer" hidden></section><dialog id="dw-review" class="wide"></dialog>
+<section id="developer" hidden></section><section id="api" hidden aria-labelledby="apiHeading"></section><dialog id="dw-review" class="wide"></dialog>
 <div id="split" hidden><section id="chat"></section><section id="panel" hidden></section></div>
 </main>
 <dialog id="modal" aria-labelledby="modalTitle"></dialog><div id="alert" hidden></div>
