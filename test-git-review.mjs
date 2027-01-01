@@ -16,7 +16,7 @@ assert.doesNotMatch(request.text,/const item56 /);
 assert.match(request.text,/\[3\] - contenuto/);
 assert.match(request.text,/\[4\] \+ <script>/);
 assert.deepEqual(refs.map(x=>[x.file,x.line,x.deleted]),[[file,1,false],[file,2202,false],['vecchio.js',1,true],['nuovo.js',1,false]]);
-assert.match(reviewDiff(diff.before,diff.after),/Righe 5–2198 invariate/);
+assert.match(reviewDiff(diff.before,diff.after),/Righe 5-2198 invariate/);
 assert.equal(gitContext([{...diff,before:'1\n2\n3',after:'1\n2'}],2048).refs[0].line,2);
 assert.equal(gitContext([{...diff,before:'1\n2\n3',after:'1\n3'}],2048).refs[0].line,2);
 const long=gitContext([{...added,after:'first\n'+'abc'.repeat(100)+'\nunseen'},added],480);

@@ -11,7 +11,7 @@ const git=(...args)=>execFileSync('git',['-c','user.name=Test','-c','user.email=
 const save=(file,data)=>fs.writeFileSync(join(root,file),data);
 const read=file=>fs.readFileSync(join(root,file),'utf8');
 git('init','-q');
-save('main.js','const demo = 1;\n');save('package.json',JSON.stringify({scripts:{test:'node --test'},dependencies:{lib:'^1.0'}}));save('.gitignore','ignore.js\n');
+save('main.js','const demo = 1;\n');save('AGENTS.md','Usa sempre demo come costante di riferimento.\n');save('package.json',JSON.stringify({scripts:{test:'node --test'},dependencies:{lib:'^1.0'}}));save('.gitignore','ignore.js\n');
 save('app.test.mjs',"import {test} from 'node:test';test('somma',()=>{});");
 git('add','.');git('commit','-qm','base');
 save('main.js','const demo = 2;\n');

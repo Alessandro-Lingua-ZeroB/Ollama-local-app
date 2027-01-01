@@ -128,7 +128,7 @@ export function reviewDiff(before,after){
   const {a,first,tail,old,next,rows}=lineChanges(before,after);
   const finalBreak=before&&after&&before.endsWith('\n')!==after.endsWith('\n')?
     (after.endsWith('\n')?' · Aggiunto a capo finale':' · Rimosso a capo finale'):'';
-  const folded=(data,start)=>'<details><summary>Righe '+start+'–'+(start+data.length-1)+' invariate</summary><pre>'+esc(data.join('\n'))+'</pre></details>';
+  const folded=(data,start)=>'<details><summary>Righe '+start+'-'+(start+data.length-1)+' invariate</summary><pre>'+esc(data.join('\n'))+'</pre></details>';
   let left=1,right=1,added=0,removed=0;
   function row(mark,text){
     const tag=mark==='+'?'ins':mark==='−'?'del':'div';

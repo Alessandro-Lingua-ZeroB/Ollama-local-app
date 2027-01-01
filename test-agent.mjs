@@ -16,7 +16,7 @@ const terms=identifiers('Correggi il calcolo di getOrderTotal nella repo');
 assert.equal(compare('hello\nworld','hello\ntest'),'  hello\n<del>− world</del>\n<ins>+ test</ins>\n');
 const common='// shared\n'.repeat(2200);
 const patch=reviewDiff(common+'before\n'+common,common+'<after>\n'+common);
-assert.match(patch,/Righe 1–2197 invariate/);
+assert.match(patch,/Righe 1-2197 invariate/);
 assert.match(patch,/<i>2201<\/i><i><\/i>/);
 assert.match(patch,/&lt;after&gt;/);assert.doesNotMatch(patch,/<after>|Confronto per blocchi/);
 assert.match(reviewDiff(null,'line1\nline2\n'),/\+2<\/span>/);

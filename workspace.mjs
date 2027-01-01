@@ -12,10 +12,10 @@ const hash=v=>createHash('sha256').update(v).digest('hex');
 const maxFile=512*1024;
 const banned=/^(?:\.|node_modules$|target$|dist$|bin$|obj$|build$|coverage$|vendor$|out$|__pycache__$|venv$|secrets?$|credentials?$|private$|keys?$|logs?$|generated$|con$|prn$|aux$|nul$|com\d$|lpt\d$)/i;
 const hidden=/(?:^|[_.-])(?:env|secrets?|tokens?|credentials?|passwords?|passwd|id_rsa|auth|keystore|private[-_]?key|service[-_]?account|settings\.xml|users?\.properties|local\.properties)(?:[_.-]|$)/i;
-const supported=/\.(?:java|kt|kts|groovy|gradle|xml|jrxml|jsp|sql|pls|pks|pkb|properties|ts|js|mjs|cjs|tsx|jsx|vue|svelte|dart|html?|css|scss|less|json|yaml|yml|toml|md|txt|rst|py|rb|php|rs|go|cs|csproj|sln|cpp|cc|c|h|hpp|swift|sh|ps1|fs|scala|lua|graphql|proto|csv)$|^(?:Dockerfile|Makefile|Gemfile)$/i;
+const supported=/\.(?:java|kt|kts|groovy|gradle|xml|jrxml|jsp|sql|pls|pks|pkb|properties|ts|mts|cts|js|mjs|cjs|tsx|jsx|vue|svelte|astro|dart|html?|css|scss|less|json|jsonc|yaml|yml|toml|md|mdx|txt|rst|py|rb|php|rs|go|cs|csproj|sln|fs|fsx|cpp|cc|cxx|c|h|hpp|hh|swift|sh|bash|zsh|ps1|scala|sc|lua|graphql|gql|proto|csv|tsv|zig|ex|exs|erl|hrl|clj|cljs|cljc|edn|hs|lhs|ml|mli|tf|tfvars|hcl|ipynb|sol|asm|s|v|sv|vhd|vhdl|nim|r|pl|pm|el|lisp|scm|prisma|cmake|dockerfile|mk|m|ini)$|^(?:Dockerfile|Containerfile|Makefile|Justfile|Rakefile|Gemfile|Procfile|CMakeLists\.txt|Taskfile(?:\.ya?ml)?|Jenkinsfile|Vagrantfile)$/i;
 const secret=/(?:-----BEGIN [\w ]*PRIVATE KEY|(?:gh[pousr]_|github_pat_|sk-[A-Za-z0-9_-]{8}|AKIA|AIza)[\w-]{12,}|(?:password|passwd|secret|access[_-]?token|api[_-]?key|authorization|client[_-]?secret|auth[_-]?token)["']?\s*[:=]\s*["']?(?!\s|\$\{|process\.env|System\.getenv)[^\s"'<>;,]{4,}|:\/\/[^/\s:]+:[^/\s@]+@|<(?:password|secret|apiKey)>[^<]{2,})/i;
 const clean=s=>s.split('\n').map(l=>secret.test(l)?'[dato sensibile escluso]':l).join('\n');
-function allowed(file){
+export function allowed(file){
   if(typeof file!=='string'||file.length>400||/[\\:*?"<>|\x00-\x1f~]/.test(file))return false;
   const parts=file.split('/');
   return parts.every(p=>p&&p.trim()===p&&!p.endsWith('.')&&!banned.test(p)&&!hidden.test(p)&&!banned.test(p.split('.')[0]))&&supported.test(parts.at(-1))&&!/(\.min\.|lock\.json$|\.lock$)/i.test(file);
@@ -133,7 +133,31 @@ function checkedBranch(r,expected=r.branch){
 const headOf=root=>git(root,['rev-parse','--verify','-q','HEAD'],undefined,[0,1]).toString().trim();
 function inventory(r){
   const root=r.root;
-  const names=[...new Set(split(git(root,['ls-files','-coz','--exclude-standard'])).filter(allowed))].sort();
+  // Git can traverse directory junctions on Windows. Validate each path component
+  // against links and nested repositories before exposing names to the client.
+  const dirs=new Map();
+  function safe(file){
+    const parts=file.split('/');
+    let p=root;
+    for(let i=0;i<parts.length;i++){
+      p=path.join(p,parts[i]);
+      if(i===parts.length-1){
+        const st=fs.lstatSync(p,{throwIfNoEntry:false});
+        // Missing tracked files stay listed so Git can report them as deleted.
+        if(!st)return true;
+        return st.isFile()&&!st.isSymbolicLink()&&fs.realpathSync.native(p)===p;
+      }
+      if(dirs.has(p)){if(!dirs.get(p))return false;continue}
+      const st=fs.lstatSync(p,{throwIfNoEntry:false});
+      // A missing directory means all tracked files below it were deleted.
+      if(!st){dirs.set(p,true);continue}
+      const ok=st.isDirectory()&&!st.isSymbolicLink()&&fs.realpathSync.native(p)===p&&!fs.existsSync(path.join(p,'.git'));
+      dirs.set(p,ok);
+      if(!ok)return false;
+    }
+    return true;
+  }
+  const names=[...new Set(split(git(root,['ls-files','-coz','--exclude-standard'])).filter(allowed).filter(safe))].sort();
   const skip=ignored(root,names);
   r.files=names.filter(f=>!skip.has(f)).slice(0,12000);
   r.allowed=new Set(r.files);
@@ -246,9 +270,10 @@ function executable(name){
     }
   }
 }
-function testList(r){
-  const out=[],has=f=>r.allowed.has(f);
+export function testList(r){
+  const out=[],has=f=>r.allowed.has(f),any=re=>r.files.some(f=>re.test(f));
   function add(name,args,id=name,label=name+' '+args.join(' ')){
+    if(out.some(x=>x[0]===id))return;
     const exe=executable(name);
     if(!exe)return;
     if(win&&/\.(cmd|bat)$/i.test(exe)){
@@ -256,12 +281,21 @@ function testList(r){
       out.push([id,label,path.join(process.env.SystemRoot,'System32','cmd.exe'),['/d','/s','/c','""'+exe+'" '+args.join(' ')+'"'],true]);
     }else out.push([id,label,exe,args,false])
   }
-  if(r.files.some(f=>/\.[mc]?js$/.test(f)))add('node',['--test']);
+  if(any(/\.[mc]?js$/))add('node',['--test']);
   if(has('package.json'))add('npm',['--offline','test']);
   if(has('pom.xml'))add('mvn',['-o','test']);
   if(has('build.gradle')||has('build.gradle.kts'))add('gradle',['--offline','test']);
-  if(r.files.some(f=>f.endsWith('.py')))add('python',['-B','-m','unittest','discover']);
-  if(r.files.some(f=>f.endsWith('.csproj')||f.endsWith('.sln')))add('dotnet',['test','--no-restore']);
+  if(any(/\.py$/)){
+    add('python',['-B','-m','unittest','discover']);
+    add('pytest',['-q']);
+  }
+  if(any(/\.(?:csproj|sln)$/))add('dotnet',['test','--no-restore']);
+  if(has('go.mod'))add('go',['test','./...']);
+  if(has('Cargo.toml'))add('cargo',['test','--offline']);
+  if(has('Package.swift'))add('swift',['test']);
+  if(has('mix.exs'))add('mix',['test']);
+  if(has('deno.json')||has('deno.jsonc'))add('deno',['test']);
+  if(any(/\.php$/))add('phpunit',[]);
   return out
 }
 function runTest(r,command,signal){

@@ -3,6 +3,29 @@ import {esc} from './render.js';
 // Keep one undo per file across view changes, only while the same draft is alive.
 const lastReplacement=new WeakMap();
 
+// Minimal replacement between two versions of the same textarea value.
+export function changeRange(before,after){
+  let start=0,endBefore=before.length,endAfter=after.length,limit=Math.min(endBefore,endAfter);
+  while(start<limit&&before.charCodeAt(start)===after.charCodeAt(start))start++;
+  while(endBefore>start&&endAfter>start&&before.charCodeAt(endBefore-1)===after.charCodeAt(endAfter-1)){endBefore--;endAfter--}
+  return {start,end:endBefore,text:after.slice(start,endAfter)};
+}
+
+// Replace through the browser editing command so native undo covers programmatic edits too.
+export function applyEditorChange(ed,next){
+  if(ed.value!==next.text){
+    const patch=changeRange(ed.value,next.text),previous=document.activeElement;
+    if(previous!==ed)ed.focus();
+    ed.setSelectionRange(patch.start,patch.end);
+    let ok=false;
+    try{ok=patch.text?document.execCommand('insertText',false,patch.text):document.execCommand('delete')}catch{}
+    if(!ok||ed.value!==next.text)ed.value=next.text;
+    ed.setSelectionRange(next.start,next.end);
+    ed.oninput?.();
+    if(previous!==ed&&previous?.isConnected)previous.focus();
+  }else ed.setSelectionRange(next.start,next.end);
+}
+
 // All offsets refer to the current textarea value (LF, UTF-16), never the file on disk.
 export function selectionRange(text,start,end){
   const line=text.slice(0,start).split('\n').length;
@@ -43,6 +66,115 @@ export function substitute(text,offsets,length,value){
   return result;
 }
 
+function lineSpan(text,start,end){
+  const first=Math.max(0,Math.min(start,text.length)),last=Math.max(first,Math.min(end>first?end-1:end,text.length));
+  const from=first?text.lastIndexOf('\n',first-1)+1:0;
+  const breakAt=text.indexOf('\n',last);
+  return {from,to:breakAt<0?text.length:breakAt};
+}
+function mapSelection(start,end,from,firstDelta,totalDelta){
+  return {start:Math.max(from,start+firstDelta),end:Math.max(from,end+totalDelta)};
+}
+
+// Indent or outdent every selected line. A collapsed cursor affects its current line.
+export function indentSelection(text,start,end,outdent=false){
+  const {from,to}=lineSpan(text,start,end),block=text.slice(from,to),lines=block.split('\n');
+  let firstDelta=0,totalDelta=0;
+  const next=lines.map((line,index)=>{
+    const changed=outdent?line.replace(/^(?:\t| {1,2})/,''):(line.length?'  '+line:line);
+    const delta=changed.length-line.length;
+    if(index===0)firstDelta=delta;
+    totalDelta+=delta;
+    return changed;
+  });
+  const replacement=next.join('\n');
+  if(replacement===block)return {text,start,end,changed:false};
+  const result=text.slice(0,from)+replacement+text.slice(to);
+  const selection=mapSelection(start,end,from,firstDelta,totalDelta);
+  return {text:result,start:selection.start,end:selection.end,changed:true};
+}
+
+// Toggle a line comment marker. Block comments for HTML and CSS are left untouched.
+export function commentMarker(file){
+  const name=String(file||'').toLowerCase(),leaf=name.split('/').pop();
+  if(/\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|java|kt|kts|groovy|gradle|c|cc|cxx|cpp|h|hh|hpp|cs|go|rs|swift|scala|dart|php|zig|sol|proto|graphql|gql|prisma|vue|svelte|astro|jsonc)$/.test(name))return '//';
+  if(/^(?:dockerfile|containerfile|makefile|justfile|rakefile|gemfile|procfile|cmakelists\.txt)$/.test(leaf)||/\.(?:py|rb|sh|bash|zsh|ps1|lua|pl|pm|r|yml|yaml|toml|ex|exs|erl|hrl|nim|tf|tfvars|hcl|cmake|mk|ini|properties)$/.test(name))return '#';
+  if(/\.(?:sql|hs|lhs|ml|mli|elm)$/.test(name))return '--';
+  if(/\.(?:clj|cljs|cljc|edn|lisp|scm|el)$/.test(name))return ';';
+  return null;
+}
+export function toggleComment(text,start,end,marker){
+  if(!marker)return {text,start,end,changed:false,commented:false};
+  const {from,to}=lineSpan(text,start,end),block=text.slice(from,to),lines=block.split('\n');
+  const filled=lines.filter(line=>line.trim());
+  if(!filled.length)return {text,start,end,changed:false,commented:false};
+  const commented=filled.every(line=>line.trimStart().startsWith(marker));
+  const escaped=marker.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const strip=new RegExp('^(\\s*)'+escaped+' ?');
+  let firstDelta=0,totalDelta=0;
+  const next=lines.map((line,index)=>{
+    let changed=line;
+    if(commented)changed=line.replace(strip,'$1');
+    else if(line.trim())changed=line.replace(/^(\s*)/,'$1'+marker+' ');
+    const delta=changed.length-line.length;
+    if(index===0)firstDelta=delta;
+    totalDelta+=delta;
+    return changed;
+  });
+  const replacement=next.join('\n');
+  if(replacement===block)return {text,start,end,changed:false,commented};
+  const result=text.slice(0,from)+replacement+text.slice(to);
+  const selection=mapSelection(start,end,from,firstDelta,totalDelta);
+  return {text:result,start:selection.start,end:selection.end,changed:true,commented:!commented};
+}
+
+// Keep the current indentation on Enter and add two spaces after an opening bracket.
+export function autoIndent(text,start,end){
+  const lineStart=text.lastIndexOf('\n',Math.max(0,start-1))+1;
+  const before=text.slice(lineStart,start);
+  const indent=before.match(/^\s*/)[0];
+  const tail=text.slice(end).split('\n')[0];
+  const extra=/[{\[(]\s*$/.test(before)||/:\s*$/.test(before)&&/^\s*$/.test(tail)?'  ':'';
+  const insert='\n'+indent+extra;
+  return {text:text.slice(0,start)+insert+text.slice(end),cursor:start+insert.length};
+}
+
+// Duplicate the selected lines or the line with the cursor.
+export function duplicateLines(text,start,end){
+  const {from,to}=lineSpan(text,start,end),block=text.slice(from,to);
+  const result=text.slice(0,to)+'\n'+block+text.slice(to);
+  const pos=to+1;
+  return {text:result,start:pos,end:pos+block.length,changed:true};
+}
+
+// Move the selected lines one position up or down preserving the selection.
+export function moveLines(text,start,end,direction){
+  const {from,to}=lineSpan(text,start,end),block=text.slice(from,to);
+  if(direction<0){
+    if(from===0)return {text,start,end,changed:false};
+    const prevStart=text.lastIndexOf('\n',from-2)+1,prev=text.slice(prevStart,from-1);
+    const result=text.slice(0,prevStart)+block+'\n'+prev+text.slice(to);
+    const shift=prevStart-from;
+    return {text:result,start:start+shift,end:end+shift,changed:true};
+  }
+  if(to>=text.length)return {text,start,end,changed:false};
+  const nextStart=to+1,nextEnd=text.indexOf('\n',nextStart),endOfNext=nextEnd<0?text.length:nextEnd,next=text.slice(nextStart,endOfNext);
+  const result=text.slice(0,from)+next+'\n'+block+text.slice(endOfNext);
+  const shift=next.length+1;
+  return {text:result,start:start+shift,end:end+shift,changed:true};
+}
+
+// Delete the selected lines or the line with the cursor.
+export function deleteLines(text,start,end){
+  const {from,to}=lineSpan(text,start,end);
+  let result;
+  if(from>0)result=text.slice(0,from-1)+text.slice(to);
+  else result=text.slice(to).replace(/^\n/,'');
+  if(result===text)return {text,start,end,changed:false};
+  const cursor=Math.min(from,result.length);
+  return {text:result,start:cursor,end:cursor,changed:true};
+}
+
 export function editorBar(icon){
   const tool=(name,title,content)=>'<button type="button" class="dw-btn" data-w="editor" data-value="'+name+'" title="'+title+'" aria-label="'+title+'">'+content+'</button>';
   return '<div class="de-inline">'+tool('find','Trova nel file · Ctrl F',icon('search'))+
@@ -78,6 +210,7 @@ export function fileTools({id,root,icon,status,report,doc}){
     highlight.hidden=start===undefined||!mode||mode==='line';
     if(highlight.hidden)return;
     const from=start?ed.value.lastIndexOf('\n',start-1)+1:0;
+    // A match at the start of a file does not include a leading newline.
     markTop=21*(ed.value.slice(0,from).split('\n').length-1);
     highlight.innerHTML=esc(ed.value.slice(from,start))+'<mark>'+esc(ed.value.slice(start,start+needle.value.length))+'</mark>';
     sync();
@@ -140,9 +273,9 @@ export function fileTools({id,root,icon,status,report,doc}){
     const next=substitute(ed.value,indices,needle.value.length,value);
     if(next===ed.value)return status('Il testo è invariato.');
     const snapshot={text:ed.value,start:ed.selectionStart,end:ed.selectionEnd};
-    ed.value=next;ed.oninput();
-    lastReplacement.set(doc,snapshot);id('revert').hidden=false;
     const pos=all?indices[0]:start;
+    applyEditorChange(ed,{text:next,start:pos,end:pos+value.length});
+    lastReplacement.set(doc,snapshot);id('revert').hidden=false;
     move(pos,pos+value.length);
     refresh(pos+value.length,!all);
     status(next===doc.original?'Testo di nuovo uguale al file sul disco.':
@@ -169,7 +302,7 @@ export function fileTools({id,root,icon,status,report,doc}){
     if(name==='one'||name==='all')return replace(name==='all');
     if(name==='undo'&&lastReplacement.has(doc)){
       const {text,start,end}=lastReplacement.get(doc);
-      ed.value=text;ed.oninput();move(start,end);refresh(start,false);
+      applyEditorChange(ed,{text,start,end});move(start,end);refresh(start,false);
       status('Ultima sostituzione annullata.');
     }
   }

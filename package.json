@@ -1,0 +1,17 @@
+{
+  "name": "lamadesk",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "LamaDesk · studio AI locale con chat, catalogo modelli e workspace di sviluppo",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs --open",
+    "test": "node scripts/test-all.mjs",
+    "check": "node scripts/check.mjs",
+    "verify": "node scripts/check.mjs && node scripts/test-all.mjs"
+  }
+}

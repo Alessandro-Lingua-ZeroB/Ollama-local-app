@@ -47,11 +47,31 @@ function check(pass,auth){
   }catch{}
   fail('Password errata o archivio non valido.',401);
 }
+const migrations=[
+  db=>db.exec('CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, body TEXT)')
+];
+function migrate(db){
+  db.exec('PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000');
+  let version=Number(db.prepare('PRAGMA user_version').get()?.user_version)||0;
+  if(version>migrations.length)fail('Archivio creato da una versione più recente di LamaDesk.');
+  for(;version<migrations.length;version++){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      migrations[version](db);
+      db.exec('PRAGMA user_version = '+(version+1));
+      db.exec('COMMIT');
+    }catch(e){
+      try{db.exec('ROLLBACK')}catch{}
+      throw e;
+    }
+  }
+}
+export const vaultSchemaVersion=migrations.length;
 export function createVault(folder){
   mkdirSync(folder,{recursive:true});
   const dir=join(folder,'backup');mkdirSync(dir,{recursive:true});
   const file=join(folder,'lamadesk.sqlite'),db=new DatabaseSync(file);
-  db.exec('PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, body TEXT)');
+  migrate(db);
   const all=db.prepare('SELECT * FROM items'),get=db.prepare('SELECT body FROM items WHERE id=?'),put=db.prepare('INSERT OR REPLACE INTO items VALUES(?,?)'),del=db.prepare('DELETE FROM items WHERE id=?');
   let auth=JSON.parse(db.prepare('SELECT body FROM config WHERE id=1').get()?.body||'null'),key=null,token='',last=0;
   function transaction(fn){db.exec('BEGIN IMMEDIATE');try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}

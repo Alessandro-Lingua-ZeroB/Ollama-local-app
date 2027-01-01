@@ -11,7 +11,7 @@ import {homedir,cpus} from 'node:os';
 import {execFile} from 'node:child_process';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
@@ -30,9 +30,26 @@ function gpu(){
   return new Promise(ok=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',"(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Measure-Object -Property UtilizationPercentage -Maximum).Maximum"],{windowsHide:true,timeout:4000},(e,v)=>ok(e||!v.trim()?null:Number(v.trim()))));
 }
 const ticks=()=>cpus().reduce(([idle,total],c)=>[idle+c.times.idle,total+Object.values(c.times).reduce((a,b)=>a+b,0)],[0,0]);
+const pkg=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8'));
+const protocolVersion=6;
 const host = '127.0.0.1';
-const port = 3210;
+// The Windows desktop shell connects to port 3210. Environment overrides apply
+// to web mode only unless an explicit --port argument is passed.
+export function launchOptions(argv=process.argv,env=process.env){
+  const value=name=>{
+    const prefix='--'+name+'=';
+    const found=argv.find(x=>String(x).startsWith(prefix));
+    return found?String(found).slice(prefix.length):'';
+  };
+  const desktop=argv.includes('--desktop');
+  const requestedPort=Number(value('port')||(desktop?'':env.LAMADESK_PORT)||3210);
+  const port=Number.isInteger(requestedPort)&&requestedPort>0&&requestedPort<65536?requestedPort:3210;
+  return {desktop,port,dataFolder:value('data')||env.LAMADESK_HOME||join(root,'.lamadesk')};
+}
+const launch=launchOptions();
+const port=launch.port;
 const address = 'http://' + host + ':' + port;
+const dataFolder=launch.dataFolder;
 const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/css'],
   '/agent.js':['agent.js','text/javascript'],'/agent-ui.js':['agent-ui.js','text/javascript'],'/agent.css':['agent.css','text/css'],
   '/git-review.js':['git-review.js','text/javascript'],
@@ -41,7 +58,7 @@ const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/c
   '/catalog.js':['catalog.js','text/javascript'],'/sizing.js':['sizing.js','text/javascript'],
   '/explorer.js':['explorer.js','text/javascript'],'/explorer.css':['explorer.css','text/css'],
   '/editor.js':['editor.js','text/javascript'],
-  '/guide.js':['guide.js','text/javascript'],'/studio.css':['studio.css','text/css'],
+  '/guide.js':['guide.js','text/javascript'],'/i18n.js':['i18n.js','text/javascript'],'/studio.css':['studio.css','text/css'],
   '/work.js':['work.js','text/javascript'],'/work.css':['work.css','text/css'],
   '/extra.css':['extra.css','text/css'],'/render.js':['render.js','text/javascript'],'/sw.js':['sw.js','text/javascript'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],'/app.js':['app.js','text/javascript'], '/art.js':['art.js','text/javascript'],
   '/lama.svg':['lama.svg','image/svg+xml']};
@@ -85,6 +102,10 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
     try{
       res.setHeader('Cache-Control','no-store');
       res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('X-Frame-Options','DENY');
+      res.setHeader('Referrer-Policy','no-referrer');
+      res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+      res.setHeader('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
       res.setHeader('Content-Security-Policy',"default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       const allowedHosts=[host+':'+res.socket.localPort,'localhost:'+res.socket.localPort];
       if(!allowedHosts.includes(req.headers.host) || (req.headers.origin && req.headers.origin!=='http://'+req.headers.host)) fail('Origine non consentita.',403);
@@ -101,7 +122,7 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
         res.writeHead(200,{'Content-Type':mime+'; charset=utf-8'});
         return res.end(src);
       }
-      if(req.method==='GET' && req.url==='/health') return send({app:'LamaDesk',version:5});
+      if(req.method==='GET' && req.url==='/health') return send({app:'LamaDesk',version:protocolVersion,release:pkg.version});
       const token=req.headers['x-session'];
       if(req.method==='GET' && req.url==='/status'){
         store().guard(token);
@@ -288,15 +309,19 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
 
 async function start(){
   const desktop=process.argv.includes('--desktop');
-  const open=()=>{if(process.argv.includes('--open')&&process.platform==='win32')
-    spawn('rundll32.exe',['url.dll,FileProtocolHandler',address],{windowsHide:true,stdio:'ignore'}).unref()};
+  const open=()=>{
+    if(!process.argv.includes('--open'))return;
+    const command=process.platform==='win32'?['rundll32.exe',['url.dll,FileProtocolHandler',address]]
+      :process.platform==='darwin'?['open',[address]]:['xdg-open',[address]];
+    try{spawn(command[0],command[1],{windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'}).unref()}catch{}
+  };
   const api=process.argv.includes('--isolated')?11439:11434;
-  const server=dashboard(api);
+  const server=dashboard(api,dataFolder);
   server.on('error',async e=>{
     if(!desktop&&e.code==='EADDRINUSE'){
-      try{const info=await (await fetch(address+'/health',{redirect:'error'})).json();if(info.app==='LamaDesk'&&info.version===5)return open();if(info.app==='LamaDesk')console.error('Chiudi la precedente versione di LamaDesk con Ctrl+C e riapri Avvia.cmd.')}catch{}
+      try{const info=await (await fetch(address+'/health',{redirect:'error'})).json();if(info.app==='LamaDesk'&&info.version===protocolVersion)return open();if(info.app==='LamaDesk')console.error('Chiudi la precedente versione di LamaDesk con Ctrl+C e riapri Avvia.cmd.')}catch{}
     }
-    console.error('Porta 3210 non disponibile.',e.message);if(desktop)process.exit(1);process.exitCode=1;
+    console.error('Porta '+port+' non disponibile.',e.message);if(desktop)process.exit(1);process.exitCode=1;
   });
   if(desktop){
     process.stdin.once('end',()=>{
@@ -308,7 +333,7 @@ async function start(){
   }
   server.listen(port,host,async()=>{
     if(desktop)console.log('LAMADESK_READY');
-    console.log('LamaDesk  |  '+address+'\nLascia aperta questa finestra. Premi Ctrl+C per uscire.');
+    console.log('LamaDesk '+pkg.version+'  |  '+address+'\nLascia aperta questa finestra. Premi Ctrl+C per uscire.');
     const ready=async()=>{try{return (await fetch('http://'+host+':'+api+'/api/version',{signal:AbortSignal.timeout(1400),redirect:'error'})).ok}catch{return false}};
     if(!await ready()){
       const exe=join(process.env.USERPROFILE||'','AppData','Local','Programs','Ollama','ollama.exe');

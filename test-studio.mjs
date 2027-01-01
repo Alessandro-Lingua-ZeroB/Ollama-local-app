@@ -82,6 +82,12 @@ export async function testStudio(base,root){
   };
   studio.show();$('root').value=root;await $('start').onsubmit({preventDefault(){}});
   assert.ok($('folders')?.innerHTML.includes('main.js'),error);
+  assert.equal($('policy').value,'Usa sempre demo come costante di riferimento.');
+  const workspaceRows=(await (await api('/desk',{op:'list'})).json()).rows;
+  const workspaceId=workspaceRows.find(([key])=>key.startsWith('workspace:'))[0];
+  const storedPolicy=(await (await api('/desk',{op:'read',id:workspaceId})).json()).item;
+  assert.equal(storedPolicy.instructions,'Usa sempre demo come costante di riferimento.');
+  assert.equal(storedPolicy.instructionsLoaded,true);
   const event=(w,value='')=>({target:{closest:()=>({dataset:{w,value}})},stopPropagation(){}});
   const click=async(a,v)=>{
     await paths.get('#developer').onclick(event(a,v));
@@ -183,7 +189,6 @@ export async function testStudio(base,root){
   assert.match($('main').innerHTML,/Modifica demo/);
   $('steps').value='Aggiorna la costante demo a 3';$('steps').oninput();
   await studio.saved();
-  const workspaceId=(await (await api('/desk',{op:'list'})).json()).rows.find(([key])=>key.startsWith('workspace:'))[0];
   const stored=async()=> (await (await api('/desk',{op:'read',id:workspaceId})).json()).item;
   assert.deepEqual((await stored()).task.steps,['Aggiorna la costante demo a 3']);
   await click('draftTask');await wait(()=>$('review').open);

@@ -6,7 +6,7 @@ export function explorer({picks,settings,models,stars,render,api,save,read,store
   const $=s=>document.querySelector(s);
   const gib=n=>(n/GiB).toLocaleString('it-IT',{maximumFractionDigits:1})+' GiB';
   const tokens=n=>n>=1024?+(n/1024).toFixed(1)+'K':String(n);
-  const size=m=>m.size?(m.min&&m.min!==m.size?fmt(m.min)+' – ':'')+fmt(m.size):'Peso sconosciuto';
+  const size=m=>m.size?(m.min&&m.min!==m.size?fmt(m.min)+' - ':'')+fmt(m.size):'Peso sconosciuto';
   const local=()=>new Map(models().filter(m=>m.installed).map(m=>[m.id,m]));
   let extras=read('registry-public',[]);
   let cat=createCatalog(picks,extras),hw,detecting,failed=false,updating=false;

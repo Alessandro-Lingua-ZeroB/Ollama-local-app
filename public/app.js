@@ -5,6 +5,7 @@ import {explorer} from './explorer.js';
 import {profiles} from './sizing.js';
 import {landscape} from './art.js';
 import {format,highlight,compare,diagrams} from './render.js';
+import {translateText,menuLangs} from './i18n.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
@@ -895,13 +896,13 @@ async function canvas(text=current?.canvas?.text||'',lang=current?.canvas?.lang|
 }
 
 const ctxChoices=n=>[2048,4096,8192,16384].map(x=>opt(x,x,x===+n?x:null)).join('');
-const modelFields=o=>line('Contesto',select('ctx',ctxChoices(o.ctx||cfg.ctx)))+line('Temperatura (0 – 1,5)',input('temp',o.temp??cfg.temp))+line('Istruzioni',field('instructions',o.system||''));
+const modelFields=o=>line('Contesto',select('ctx',ctxChoices(o.ctx||cfg.ctx)))+line('Temperatura (0 - 1,5)',input('temp',o.temp??cfg.temp))+line('Istruzioni',field('instructions',o.system||''));
 function getFields(){
   const temp=Number(val('temp').replace(',','.'));if(!Number.isFinite(temp)||temp<0||temp>1.5)throw Error('Temperatura non valida');
   return {temp,ctx:+val('ctx'),system:val('instructions')}
 }
 function settings(){
-  form('Impostazioni','<div class="columns"><div>'+line('All’avvio',select('startup',[['resume','Riprendi l’ultima chat o vai a Inizio'],['overview','Inizio'],['home','Libreria modelli'],['work','Workspace Dev']].map(([key,title])=>opt(key,title,cfg.startup)).join('')))+line('Tema',select('theme',['auto','light','dark'].map((v,i)=>opt(v,['Sistema','Chiaro','Scuro'][i],cfg.theme)).join('')))+line('Accento',input('accent',cfg.accent,'color'))+line('Testo della chat',select('font',[13,14,15,16,18,20,22].map(v=>opt(v,v+' px',cfg.font)).join('')))+line('Lingua del menu',select('languageUI',['it','en','es'].map(v=>opt(v,langs[v],cfg.lang)).join('')))+check('compact','Interfaccia compatta',cfg.compact)+check('incognito','Nuove chat private',cfg.incognito)+check('metered','Rete a consumo · blocca download',cfg.metered)+'</div><div>'+line('Modello predefinito',select('defaultModel',opt('','Chiedi ogni volta')+options(cfg.defaultModel,models.filter(m=>m.installed))))+modelFields(cfg)+check('autoTitle','Titoli automatici con il modello',cfg.autoTitle)+check('autoSummary','Riassumi le chat lunghe',cfg.autoSummary)+'<small>Le funzioni automatiche usano la CPU. Le chat private restano nella scheda fino alla chiusura.</small></div></div>',async()=>{
+  form('Impostazioni','<div class="columns"><div>'+line('All’avvio',select('startup',[['resume','Riprendi l’ultima chat o vai a Inizio'],['overview','Inizio'],['home','Libreria modelli'],['work','Workspace Dev']].map(([key,title])=>opt(key,title,cfg.startup)).join('')))+line('Tema',select('theme',['auto','light','dark'].map((v,i)=>opt(v,['Sistema','Chiaro','Scuro'][i],cfg.theme)).join('')))+line('Accento',input('accent',cfg.accent,'color'))+line('Testo della chat',select('font',[13,14,15,16,18,20,22].map(v=>opt(v,v+' px',cfg.font)).join('')))+line('Lingua del menu',select('languageUI',menuLangs.map(v=>opt(v,langs[v],cfg.lang)).join('')))+check('compact','Interfaccia compatta',cfg.compact)+check('incognito','Nuove chat private',cfg.incognito)+check('metered','Rete a consumo · blocca download',cfg.metered)+'</div><div>'+line('Modello predefinito',select('defaultModel',opt('','Chiedi ogni volta')+options(cfg.defaultModel,models.filter(m=>m.installed))))+modelFields(cfg)+check('autoTitle','Titoli automatici con il modello',cfg.autoTitle)+check('autoSummary','Riassumi le chat lunghe',cfg.autoSummary)+'<small>Le funzioni automatiche usano la CPU. Le chat private restano nella scheda fino alla chiusura.</small></div></div>',async()=>{
     Object.assign(cfg,getFields(),{startup:val('startup'),theme:val('theme'),accent:val('accent'),font:+val('font'),lang:val('languageUI'),defaultModel:val('defaultModel')});
     for(const k of ['metered','compact','incognito','autoTitle','autoSummary'])cfg[k]=$('#'+k).checked;
     if(cfg.metered)transfer?.abort();
@@ -1422,22 +1423,15 @@ async function record(){
     rec.start()
   }catch(e){stop();throw e}
 }
-const menuLabels=[
-  ['Tutte le attività','All tasks','Todas las actividades'],
- ['Comandi','Commands','Comandos'],['Installato','Installed locally','Instalado'],['Conversazione','Conversation','Conversación'],['Codice','Code','Código'],['Immagini','Images','Imágenes'],['Ragionamento','Reasoning','Razonamiento'],['Traduzione','Translation','Traducción'],['Ricerca nei testi','Text search','Búsqueda en textos'],['Azzera','Clear','Restablecer'],['Ordina','Sort','Ordenar'],['Ultimo uso','Last used','Último uso'],['Nome A–Z','Name A–Z','Nombre A–Z'],['Più piccoli','Smallest','Menor tamaño'],['Più grandi','Largest','Mayor tamaño'],
-  ['Inizio','Home','Inicio'],
-  ['Nuova chat','New chat','Nuevo chat'],['Modelli','Models','Modelos'],['Preferiti','Favorites','Favoritos'],['In memoria','Loaded','En memoria'],['Assistenti','Assistants','Asistentes'],['Progetti','Projects','Proyectos'],['Strumenti','Tools','Herramientas'],['Conversazioni','Chats','Conversaciones'],['Impostazioni','Settings','Ajustes'],['Archivio e backup','Storage & backups','Datos y copias'],['Solo locale','Local only','Solo local'],['Nessun download automatico','No automatic downloads','Sin descargas automáticas'],['Area di lavoro','Workspace','Espacio de trabajo'],['Libreria modelli','Model library','Biblioteca de modelos'],['Tutti','All','Todos'],['Installati','Installed','Instalados'],['Da installare','Not installed','Sin instalar'],['Apri chat','Open chat','Abrir chat'],['Copia comando','Copy command','Copiar comando'],['Tutte le chat','All chats','Todos los chats'],['Cestino','Trash','Papelera'],['Preferite','Favorites','Favoritas'],['Archiviate','Archived','Archivadas'],['Segnalibri','Bookmarks','Marcadores'],['Chiudi','Close','Cerrar'],['Oggi','Today','Hoy'],['Ieri','Yesterday','Ayer'],['Chat','Chat','Chat'],['Ollama connesso','Ollama connected','Ollama conectado']
-];
 function translateUI(){
   if(!cfg)return;
-  const lang=['it','en','es'].indexOf(cfg.lang);
   for(const el of document.querySelectorAll('aside button,aside h4,aside .privacy *,header button,.quick-open span,.crumb strong,#heading,#filters button,#activities button,#activitySelect option,#sort option,#clearFilters,.model-meta span,footer button,#scope option')){
     for(const n of el.childNodes)if(n.nodeType===3){
-      const label=menuLabels.find(r=>r.includes(n.data.trim()));
-      if(label&&label[lang]!==n.data.trim())n.data=label[lang];
+      const text=n.data.trim(),next=translateText(cfg.lang,text);
+      if(next!==text)n.data=next;
     }
   }
-  $('#query').placeholder=['Cerca modello o attività…','Search models or tasks…','Buscar modelos o tareas…'][lang];
+  $('#query').placeholder=translateText(cfg.lang,'Cerca modello o attività…');
 }
 let idle=Date.now();
 for(const evt of ['keydown','pointerdown','input'])document.addEventListener(evt,()=>{idle=Date.now()});
