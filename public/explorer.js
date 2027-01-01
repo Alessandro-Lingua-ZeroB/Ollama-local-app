@@ -1,8 +1,8 @@
-import {createCatalog,browse,recommendations,withFit,bestVariant} from './catalog.js';
+import {createCatalog,browse,recommendations,firstModel,withFit,bestVariant} from './catalog.js';
 import {presets,profiles,graphicsMemory,GiB,suitable} from './sizing.js';
 import {canonical,localName} from './model-id.js';
 
-export function explorer({picks,settings,models,stars,render,api,save,read,store,toast,dialog,form,close,btn,icon,action,esc,fmt,update,online,transfer}){
+export function explorer({picks,settings,models,stars,render,api,save,read,store,toast,dialog,form,close,btn,icon,action,esc,fmt,update,online,offline,transfer}){
   const $=s=>document.querySelector(s);
   const gib=n=>(n/GiB).toLocaleString('it-IT',{maximumFractionDigits:1})+' GiB';
   const tokens=n=>n>=1024?+(n/1024).toFixed(1)+'K':String(n);
@@ -148,7 +148,7 @@ export function explorer({picks,settings,models,stars,render,api,save,read,store
     const m=info(id);
     if(!localName(id)||m?.cloud||m?.mlx&&!hw?.unified)return toast('Variante non disponibile per questo PC.');
     if(settings().metered)return network();
-    if(!online())return dialog('Ollama offline','<p>Avvia Ollama e aggiorna la libreria prima di scaricare.</p>'+btn('reconnect','Riconnetti'));
+    if(!online())return offline();
     form('Conferma download',(m?summary(m):'<b>'+esc(id)+'</b><p>Tag non presente nel catalogo. Dimensioni e compatibilità da verificare con Ollama.</p>')+
       '<p>Ollama scaricherà questa variante da Internet. Controlla lo spazio libero su disco prima di procedere.</p>'+btn('copy','Copia comando',id),
       ()=>{transfer('/install',{model:id,confirm:id}).catch(e=>toast(e.message))},'Scarica ora');
@@ -199,7 +199,7 @@ export function explorer({picks,settings,models,stars,render,api,save,read,store
       case 'mc-sync':return sync(id||'');
     }
   }
-  return {advisor,results,handle,info,details,badge,size,detect,confirmInstall,
+  return {advisor,results,handle,info,details,summary,first:()=>firstModel(cat,hw,settings()),badge,size,detect,confirmInstall,
     reset(){fits=false;limit=24},
-    get fits(){return fits},get catalog(){return cat},get hardware(){return hw}};
+    get fits(){return fits},get catalog(){return cat},get hardware(){return hw},get failed(){return failed}};
 }

@@ -126,6 +126,16 @@ export function browse(catalog,models,favorites,hw,cfg,options){
   return selectModels(shown,{order:options.order,chats:options.chats});
 }
 
+// First download for a PC without models. Reuse the chat suggestion. When free memory
+// only allows a model under 1 GB, size it on the whole PC and let the fit label ask to
+// close other apps: the download outlives a busy moment.
+export function firstModel(catalog,hw,cfg){
+  const chat=machine=>recommendations(catalog,[],machine,cfg).find(r=>r.task==='Chat')?.model;
+  const now=hw?.total?chat(hw):null;
+  const model=now?.size>=1||!hw?.total?now:chat({...hw,free:hw.total})||now;
+  return model?withFit(model,hw,cfg):null;
+}
+
 export function recommendations(catalog,models,hw,cfg){
   if(!hw?.total)return [];
   const local=new Map(models.filter(m=>m.installed).map(m=>[m.id,m]));

@@ -37,8 +37,10 @@ const server=dashboard(11434,mkdtempSync(join(tmpdir(),'lama-ui-')));
 server.listen(0,'127.0.0.1');await once(server,'listening');
 const root='http://127.0.0.1:'+server.address().port;
 const requests=[];
+let status=()=>Response.json({models:[{name:model,size:3e9,caps:['completion','vision']},{name:'ministral-3:3b',size:3e9,caps:['completion']}],version:'test'});
+const ready=status;
 globalThis.fetch=async(path,opt)=>{
- if(path==='/status')return Response.json({models:[{name:model,size:3e9,caps:['completion','vision']},{name:'ministral-3:3b',size:3e9,caps:['completion']}],version:'test'});
+ if(path==='/status')return status();
  if(path==='/desk'){
    const data=JSON.parse(opt.body);
    if(data.op==='stats'&&data.hardware)return Response.json({cpuName:'Prova',adapters:[],total:32*2**30,free:16*2**30,logical:12});
@@ -160,6 +162,40 @@ try{
  assert.equal(await read('chat:'+secret.id),null);
  assert.equal(await read('file:'+secret.messages[0].files[0].id),null);
  for(const a of ['chatMenu','context','agents','projects','search','arena','settings','commands','folder','data','canvas'])await click(a);
- console.log('Client simulato OK · migrazione, allegati, chat in background, cambio modello, rami, segnalibri, privata, menu');
+ // Primo avvio: stato, Inizio, libreria e nuova chat seguono la stessa diagnosi.
+ await click('close');await click('overview');
+ const modal=element('#modal'),start=element('#startBody'),pill=element('#status'),tip=element('#toast');
+ const offline=setup=>()=>Response.json({error:'offline',setup:{address:'127.0.0.1:11434',...setup}},{status:503});
+ status=offline({platform:'win32',installed:false,launcher:''});
+ await click('status');
+ assert.equal(pill.textContent,'Ollama non trovato');
+ assert.ok(modal.open);
+ for(const view of [modal,start])assert.match(view.innerHTML,/Installa Ollama su Windows[^]*ollama.com\/download\/windows/);
+ assert.match(start.innerHTML,/Conversazione precedente/);assert.doesNotMatch(start.innerHTML,/Modelli locali/);
+ status=offline({platform:'linux',installed:true,launcher:'systemd',path:'/usr/local/bin/ollama'});
+ await click('setupRetry');
+ assert.match(modal.innerHTML,/Avvia Ollama[^]*sudo systemctl start ollama/);assert.doesNotMatch(modal.innerHTML,/menu Start/);
+ await click('close');await click('home');
+ assert.equal(element('#notice').hidden,false);assert.match(element('#notice').innerHTML,/Ollama è fermo/);
+ await click('new');assert.match(modal.innerHTML,/systemctl start/);await click('close');
+ status=()=>Response.json({models:[],version:'test',setup:{platform:'linux',installed:true,launcher:'systemd',address:'127.0.0.1:11434'}});
+ await click('status');
+ for(let i=0;i<50&&!modal.innerHTML.includes('ollama pull');i++)await delay(10);
+ assert.equal(pill.textContent,'Nessun modello');
+ assert.match(modal.innerHTML,/Scarica il primo modello[^]*Apri impostazioni/);
+ const first=modal.innerHTML.match(/ollama pull ([\w.:-]+)/)[1];
+ await click('settings');element('#languageUI').value='it';element('#metered').checked=false;await element('#form').onsubmit({preventDefault(){}});
+ await click('overview');
+ assert.ok(start.innerHTML.includes('data-do="install" data-id="'+first+'"'));
+ await click('status');await click('install',first);
+ assert.match(modal.innerHTML,/Conferma download/);await click('close');
+ await click('status');status=ready;await click('setupRetry');
+ assert.ok(!modal.open);assert.equal(tip.textContent,'Ollama è pronto');
+ assert.match(start.innerHTML,/Modelli locali/);assert.doesNotMatch(start.innerHTML,/su-card/);
+ status=()=>{throw new TypeError('fetch failed')};
+ await click('status');
+ assert.equal(pill.textContent,'LamaDesk non risponde');assert.match(modal.innerHTML,/Riavvia LamaDesk/);
+ await click('install',first);assert.match(modal.innerHTML,/Riavvia LamaDesk/);
+ console.log('Client simulato OK · primo avvio, migrazione, allegati, chat in background, cambio modello, rami, segnalibri, privata, menu');
 }finally{server.close();server.closeAllConnections()}
 
