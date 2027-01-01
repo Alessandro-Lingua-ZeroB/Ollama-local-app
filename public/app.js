@@ -1,6 +1,7 @@
 import {activities,specialized as solo,matchesWords,selectModels,draftIssue,alternatives} from './guide.js';
 import {developer} from './work.js';
 import {startView} from './start.js';
+import {setupState,setupGuide,setupView} from './setup.js';
 import {explorer} from './explorer.js';
 import {profiles} from './sizing.js';
 import {landscape} from './art.js';
@@ -75,7 +76,7 @@ const picks=[
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem('lama-'+k))??f}catch{return f}};
 const save=(k,v)=>{try{localStorage.setItem('lama-'+k,JSON.stringify(v))}catch{}};
 let activity='',order=read('order','default');
-let cfg,token='',protectedDB=false,features={},favorites=new Set(),current=null,page='home',filter='all',list=read('list',false),timer,refreshing=false,online=false,models=[],version='',activeJob=null,queue=[],rec={},sessionFiles=new Map(),sessionChats=[],jobs=[],nextJob=0;
+let cfg,token='',protectedDB=false,features={},favorites=new Set(),current=null,page='home',filter='all',list=read('list',false),timer,refreshing=false,online=false,setup=null,guiding='',models=[],version='',activeJob=null,queue=[],rec={},sessionFiles=new Map(),sessionChats=[],jobs=[],nextJob=0;
 const uid=()=>crypto.randomUUID();
 const headers=()=>({'X-Session':token,'X-LamaDesk':'1','Content-Type':'application/json'});
 async function api(url,data,signal){
@@ -124,35 +125,57 @@ const action=(doit,ico,title,id='')=>'<button class="icon" aria-label="'+esc(tit
 function toast(t){clearTimeout(timer);const tip=$('#toast');($('#modal').open?$('#modal'):document.body).append(tip);tip.textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3200)}
 function dialog(title,content,wide=false){
   $('#modal').className=wide?'wide':'';
+  guiding='';
   const el=$('#modal');if(el.contains($('#toast')))document.body.append($('#toast'));el.innerHTML='<div class="row"><h2 id="modalTitle">'+esc(title)+'</h2>'+action('close','x','Chiudi')+'</div>'+content;
   if(!el.open)el.showModal();el.scrollTop=0;
 }
-async function copy(t){
-  try{await navigator.clipboard.writeText(t);if($('#modal').open)$('#modal').close();toast('Copiato negli appunti')}
+async function copy(t,keep=false){
+  try{await navigator.clipboard.writeText(t);if(!keep&&$('#modal').open)$('#modal').close();toast('Copiato negli appunti')}
   catch{dialog('Copia il testo','<textarea readonly>'+esc(t)+'</textarea>');$('#modal textarea').select()}
 }
 const library=explorer({picks,settings:()=>cfg,models:()=>models,stars:()=>favorites,
-  render:()=>{if(cfg)renderLibrary()},api,save:configure,read,store:save,toast,dialog,form,close,
-  btn,icon,action,esc,fmt,update:updateMarkup,online:()=>online,transfer:transferModel});
+  render:()=>{if(cfg){renderLibrary();syncGuide()}},api,save:configure,read,store:save,toast,dialog,form,close,
+  btn,icon,action,esc,fmt,update:updateMarkup,online:()=>online,offline:openGuide,transfer:transferModel});
 function decorate(rows){
   const installed=new Map(rows.map(entry=>[entry.name,library.catalog.installed(entry)]));
   models=[...picks.map(m=>installed.get(m.id)||library.catalog.index.get(m.id)),
     ...[...installed.values()].filter(m=>!picks.some(p=>p.id===m.id))];
 }
+const state=()=>setupState({online,installed:models.some(m=>m.installed),setup});
+function guide(){
+  const now=state();
+  return setupGuide({state:now,setup,metered:cfg.metered,model:now==='empty'?library.first():null,
+    hardware:library.hardware?'ready':library.failed?'failed':'waiting'});
+}
+const guideView=g=>setupView(g,{icon,summary:library.summary,links:!window.chrome?.webview});
+// The open dialog follows each new status. guiding holds the markup on screen.
+function openGuide(){
+  const g=guide();if(!g)return;
+  const html=guideView(g);if(html===guiding&&$('#modal').open)return;
+  dialog(g.title,html);guiding=html;
+}
+function syncGuide(){
+  if(!guiding||!$('#modal').open)return;
+  if(state()==='ready'){close();toast('Ollama è pronto')}else openGuide();
+}
 async function refresh(manual=false){
   if(refreshing)return;
   refreshing=true;$('#refresh').classList.add('spin');
+  let found=null;
   try{
-    const res=await fetch('/status',{headers:headers()});if(res.status===401&&protectedDB&&!failure){location.reload();return}if(!res.ok)throw Error();
-    const data=await res.json();features=data;decorate(data.models);version=data.version;online=true;
-    if(manual)toast('Libreria aggiornata');
-  }catch{online=false;decorate([]);if(manual)toast('Ollama non raggiungibile')}
-  finally{refreshing=false;$('#refresh').classList.remove('spin')}
+    const res=await fetch('/status',{headers:headers()});if(res.status===401&&protectedDB&&!failure){location.reload();return}
+    const data=await res.json().catch(()=>({}));found=data.setup||null;if(!res.ok)throw Error();
+    features=data;decorate(data.models);version=data.version;online=true;
+  }catch{online=false;decorate([])}
+  // No diagnosis at all means that the LamaDesk server itself did not answer.
+  finally{setup=found;refreshing=false;$('#refresh').classList.remove('spin')}
+  const g=guide();
+  if(manual)toast(g?.status||'Libreria aggiornata');
   $('#status').className=online?'online':'';
-  $('#status').textContent=online?('Ollama · '+([...new Set(models.filter(m=>m.ram).map(engine))].join(' / ')||'connesso')):'Ollama offline';
-  $('#status').title=online?'Ollama '+version:'Come avviare Ollama';
-  renderLibrary();
-  if(page==='home')library.detect();
+  $('#status').textContent=g?online?'Nessun modello':g.status:'Ollama · '+([...new Set(models.filter(m=>m.ram).map(engine))].join(' / ')||'connesso');
+  $('#status').title=g?g.title:'Ollama '+version;
+  renderLibrary();syncGuide();
+  if(page==='home'||g?.state==='empty')library.detect();
   if(current)hint();translateUI();
 }
 const activityIcons={code:'code',vision:'vision',audio:'audio',thinking:'spark',translate:'translate',ocr:'list',embed:'search',chat:'chat'};
@@ -214,8 +237,9 @@ function renderLibrary(){
   const total=page==='fav'?[...favorites].filter(id=>byId(id)).length:subset.length;
   $('#stats').innerHTML=stats('box',page==='home'?library.catalog.families.size+' famiglie · '+library.catalog.index.size.toLocaleString('it-IT')+' tag':total+(total===1?' modello':' modelli'))+(online?stats('ok',installed.length+(installed.length===1?' installato':' installati'))+stats('drive',fmt(installed.reduce((a,m)=>a+(page==='ram'?m.ram/1e9:m.size),0))+(page==='ram'?' in uso':' su disco')):'');
   library.advisor(page==='home');
-  $('#notice').hidden=online||refreshing;
-  $('#notice').innerHTML=icon('info')+'<span>Ollama è offline. Puoi consultare le chat salvate.</span><button data-do="status">Riconnetti</button>';
+  const g=refreshing?null:guide();
+  $('#notice').hidden=!g;
+  if(g)$('#notice').innerHTML=icon('info')+'<span>'+g.status+'.'+(online?'':' Puoi consultare le chat salvate.')+'</span><button data-do="status">'+g.title+'</button>';
   const withStatus=online&&page!=='ram';
   updateMarkup($('#filters'),withStatus?[['all','Tutti'],['installed','Installati'],['absent','Da installare']].map(([f,t])=>'<button class="'+(filter===f?'chosen':'')+'" aria-pressed="'+(filter===f)+'" data-filter="'+f+'">'+t+'</button>').join(''):'');
   updateMarkup($('#activities'),activities.map(([key,label])=>'<button data-do="activity" data-id="'+key+'" aria-pressed="'+(activity===key)+'">'+icon(activityIcons[key])+label+'</button>').join(''));
@@ -388,9 +412,10 @@ if(window.chrome?.webview){
 }
 let libraryPage='home',libraryOffset=0,startScope='recent',fromStart=false;
 function renderStart(){
-  const body=$('#startBody'),term=$('#startQuery').value;
+  const body=$('#startBody'),term=$('#startQuery').value,g=guide();
   updateMarkup(body,startView({icon,logo,repos:workspace.overview(),chats:chats(),models,favorites,
-    preferred:cfg.defaultModel,lang:cfg.lang,online,term,scope:startScope}));
+    preferred:cfg.defaultModel,lang:cfg.lang,term,scope:startScope,
+    setup:g?'<section class="su-card"><h2>'+icon('spark')+esc(g.title)+'</h2>'+guideView(g)+'</section>':''}));
   if(term.trim()&&!body.querySelector('.ds-group [aria-current=true]'))body.querySelector('.ds-group button')?.setAttribute('aria-current','true');
 }
 $('#startQuery').oninput=renderStart;
@@ -431,7 +456,7 @@ function newChat(model,opts={}){
 }
 function choose(secret=false){
   const local=models.filter(m=>m.installed).sort((a,b)=>Number(favorites.has(b.id))-Number(favorites.has(a.id)));
-  if(!local.length)return dialog('Nuova chat',(online?'<p>Installa un modello per iniziare.</p>':'<p>Apri Ollama per iniziare una chat.</p>'+btn('reconnect','Riprova'))+btn('home','Apri libreria'));
+  if(!local.length)return openGuide();
   if(local.length===1||byId(cfg.defaultModel)?.installed)return newChat(byId(cfg.defaultModel)?.installed?cfg.defaultModel:local[0].id,{private:!!(secret||cfg.incognito)});
   dialog('Scegli un modello',local.map(m=>'<button class="choice" data-do="'+(secret?'secretStart':'start')+'" data-id="'+esc(m.id)+'">'+logo(m)+'<span>'+esc(m.name)+'<small>'+m.task+'</small></span>'+icon('right')+'</button>').join(''))
 }
@@ -1242,7 +1267,10 @@ async function handle(act,id,b){
     case 'start':newChat(id);break;
     case 'resume':open(chat(id));break;
     case 'view':list=!list;save('list',list);renderLibrary();break;
-    case 'refresh':case 'status':await refresh(true);if(!online)dialog('Ollama offline','<p>Apri Ollama dal menu Start oppure esegui <code>ollama serve</code> in un terminale. Le conversazioni salvate restano consultabili.</p>'+btn('reconnect','Riprova'));break;case 'reconnect':close();return handle('status');
+    case 'refresh':case 'status':await refresh(true);openGuide();break;
+    case 'setupRetry':return refresh(true);
+    case 'copyText':return copy(id,true);
+    case 'reconnect':close();return handle('status');
     case 'star':favorites.has(id)?favorites.delete(id):favorites.add(id);await configure();renderLibrary();break;
     case 'info':profile(m);break;
     case 'resetModel':delete cfg.profiles[id].ctx;await configure();renderLibrary();hint();close();break;

@@ -1,6 +1,7 @@
 import {hardware,memoryManager,insertion} from './performance.mjs';
 import {localName} from './public/model-id.js';
 import {fetchRegistry} from './registry.mjs';
+import {locateOllama} from './setup.mjs';
 import {snapshot} from './public/registry.js';
 import {createWorkspace,editSchema} from './workspace.mjs';
 import {planSchema} from './public/agent.js';
@@ -53,6 +54,7 @@ const dataFolder=launch.dataFolder;
 const files = {'/':['index.html','text/html'], '/style.css':['style.css','text/css'],
   '/agent.js':['agent.js','text/javascript'],'/agent-ui.js':['agent-ui.js','text/javascript'],'/agent.css':['agent.css','text/css'],
   '/git-review.js':['git-review.js','text/javascript'],
+  '/setup.js':['setup.js','text/javascript'],
   '/start.js':['start.js','text/javascript'],'/start.css':['start.css','text/css'],
   '/registry.js':['registry.js','text/javascript'],'/model-id.js':['model-id.js','text/javascript'],
   '/catalog.js':['catalog.js','text/javascript'],'/sizing.js':['sizing.js','text/javascript'],
@@ -67,13 +69,15 @@ const bounded = (n,min,max,def)=>Number.isFinite(n)?Math.max(min,Math.min(max,n)
 const cloudOnly=new Set(snapshot.filter(f=>f.tags.every(t=>t[3]?.includes('c'))).map(f=>f.name));
 const local = m => !m.remote_model && !m.remote_host && !m.remote && m.details?.family !== 'cloud';
 
-export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
+export function dashboard(apiPort=11434,folder=join(root,'.lamadesk'),locate=locateOllama) {
   let vault;
   const manage=memoryManager();
   const metadata=new Map();
   const work=createWorkspace();
   const store=()=>vault??=createVault(folder);
   const base='http://127.0.0.1:'+Number(apiPort);
+  // For the first-run guide. Read from disk only when Ollama is unreachable or empty.
+  const setup=()=>({...locate(),address:'127.0.0.1:'+Number(apiPort)});
   const web=http.createServer(async(req,res)=>{
     let lease;
     const ac=new AbortController();
@@ -145,7 +149,8 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
           }
         };
         await Promise.all(Array.from({length:Math.min(3,pending.length)},inspect));
-        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),models:installed.filter(local).map(m=>{
+        const usable=installed.filter(local);
+        return send({version:v.version,monaco:!!vs,rich:existsSync(join(rich,'katex.min.js')),...(usable.length?{}:{setup:setup()}),models:usable.map(m=>{
           const p=ps.models.find(p=>p.name===m.name || p.digest && p.digest===m.digest);
           return {name:m.name,digest:m.digest,size:m.size,caps:m.capabilities,context:m.context,quant:m.details?.quantization_level,ram:p?.size||0,vram:p?.size_vram||0};
         })});
@@ -300,6 +305,9 @@ export function dashboard(apiPort=11434,folder=join(root,'.lamadesk')) {
       if(res.destroyed)return;
       const message=error.status?error.message:error.name==='TimeoutError'?'Ollama non ha risposto in tempo.':'Ollama non raggiungibile. Avvialo e premi Aggiorna.';
       if(res.headersSent)res.end('\n'+JSON.stringify({error:message})+'\n');
+      else if(req.url==='/status'&&(!error.status||error.status===502))
+        // A refused connection means that nothing listens. Any other failure comes from a running process.
+        send({error:message,setup:{...setup(),responding:error.cause?.code!=='ECONNREFUSED'}},error.status||503);
       else send({error:message},error.status||503);
     }
   });
@@ -336,10 +344,9 @@ async function start(){
     console.log('LamaDesk '+pkg.version+'  |  '+address+'\nLascia aperta questa finestra. Premi Ctrl+C per uscire.');
     const ready=async()=>{try{return (await fetch('http://'+host+':'+api+'/api/version',{signal:AbortSignal.timeout(1400),redirect:'error'})).ok}catch{return false}};
     if(!await ready()){
-      const exe=join(process.env.USERPROFILE||'','AppData','Local','Programs','Ollama','ollama.exe');
-      const child=spawn(existsSync(exe)?exe:'ollama',['serve'],{windowsHide:true,stdio:'ignore',
+      const child=spawn(locateOllama().path||'ollama',['serve'],{windowsHide:true,stdio:'ignore',
         env:{...process.env,OLLAMA_HOST:host+':'+api,OLLAMA_NO_CLOUD:'1',OLLAMA_NOPRUNE:'1'}});
-      child.on('error',()=>console.error('Avvia Ollama manualmente.'));
+      child.on('error',()=>console.error('Ollama non avviato. Segui la guida al primo avvio in LamaDesk.'));
       process.on('exit',()=>{if(child.pid&&child.exitCode===null)child.kill()});
       for(let i=0;i<16 && child.exitCode===null;i++){await sleep(250);if(await ready())break;}
     }

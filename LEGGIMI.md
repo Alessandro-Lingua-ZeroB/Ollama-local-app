@@ -86,6 +86,19 @@ Per verificare il workspace esegui `node test-work.mjs`, `node test-agent.mjs`, 
 3. Le conversazioni e gli allegati in SQLite sono condivisi con la versione web. Il profilo WebView2 è separato. Per recuperare vecchi dati ancora solo nel browser, chiudi l'app, avvia `Avvia.cmd` e scegli **Archivio e backup → Recupera dal browser** nel profilo originale. Termina il server con Ctrl+C prima di riaprire l'app desktop.
 4. In Workspace Dev premi **Sfoglia…**, seleziona la cartella contenente `.git` e premi **Apri progetto**. Puoi annullare la selezione e incollare il percorso manualmente.
 
+### Guida al primo avvio di Ollama
+
+Se Ollama non è pronto, **Inizio** mostra il passo successivo per il sistema in uso. La stessa guida si apre dal pulsante di stato in alto, da **Nuova chat** e dall'avviso nella libreria.
+
+| Situazione | Indicazione |
+| --- | --- |
+| Ollama non trovato | Pagina di download per Windows e macOS, script ufficiale per Linux. |
+| Ollama è fermo | Menu Start su Windows, app o Homebrew su macOS, `systemctl` su Linux con systemd. Per le altre installazioni `ollama serve`. |
+| Ollama non risponde | Un processo occupa la porta ma non dà la risposta attesa. La guida propone il riavvio. |
+| Nessun modello | Un modello di chat scelto con il catalogo e la stima di compatibilità. Con **Rete a consumo** attiva indica come sbloccare il download o il comando da usare nel terminale. |
+
+LamaDesk cerca Ollama nelle cartelle di installazione abituali e nel PATH, senza eseguirlo. Una copia in un'altra cartella o in un container risulta non trovata finché non è attiva su 127.0.0.1:11434. La guida non installa programmi e non avvia download senza conferma. Dopo ogni passo premi **Riprova**. Lo stato si aggiorna anche quando torni alla finestra.
+
 ### Compilazione Windows x64
 
 Esegui `desktop\build.ps1` da PowerShell con LamaDesk chiuso. L'eseguibile usa .NET Framework, il runtime WebView2 e i componenti Microsoft.Web.WebView2.Core.dll, Microsoft.Web.WebView2.WinForms.dll e WebView2Loader.dll x64. Su questo PC sono disponibili con Microsoft Office 16, nella cartella di Power Query. In alternativa metti i tre componenti della stessa versione del relativo SDK in `desktop/sdk` prima di compilare e mantienili lì durante l'uso. Node.js, Ollama e i file del progetto restano necessari. L'avvio web con `Avvia.cmd` rimane disponibile per lo sviluppo.
@@ -185,6 +198,7 @@ Canvas cerca Monaco in `node_modules/monaco-editor/min/vs` e poi nell'installazi
 
 Per verifiche dalla cartella del progetto usa `npm run verify` (oppure `npm run check` per la sintassi di JavaScript e Python, le risorse HTML, i file serviti e gli import, poi `npm test` per eseguire tutti i file di test in sequenza). I singoli test restano disponibili: `node test.mjs`, `node test-catalog.mjs`, `node test-client.mjs`, `node test-performance.mjs`, `node test-work.mjs`, `node test-vault.mjs`, `node test-hardening.mjs` e gli altri file `test-*.mjs`. Questi test usano cartelle temporanee, dati sintetici e un'interfaccia simulata. Il workflow GitHub Actions in `.github/workflows/ci.yml` esegue gli stessi controlli su Windows, Ubuntu e macOS con Node.js 24.
 
+- `node test-setup.mjs` verifica la guida al primo avvio per ogni sistema con percorsi e servizi simulati.
 - `node test-registry.mjs` simula un aggiornamento di tutti i tag inclusi e verifica pesi, contesti, compatibilità e gestione degli errori.
 - `node test-registry.mjs --online` controlla anche l'elenco pubblico e i tag di Gemma 3 su ollama.com. Il comando usa la rete senza scaricare pesi o modificare le preferenze dell'app.
 - `node test.mjs --real` apre un server Ollama temporaneo sulla porta 11442 e richiede il modello qwen3.5:4b già installato.
